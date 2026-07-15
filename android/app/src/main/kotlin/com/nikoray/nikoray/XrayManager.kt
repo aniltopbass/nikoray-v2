@@ -19,10 +19,39 @@ object XrayManager {
     private const val TAG = "NikoXray"
     private var running = false
 
+    /**
+     * Set by NikoVpnService.onCreate() to VpnService.protect(fd).
+     * Called by NikoV2RayCallback.protect() for every socket Xray opens outbound,
+     * so those sockets bypass the TUN interface and reach the real network directly.
+     * Cleared in NikoVpnService.onDestroy() to avoid leaking the service reference.
+     */
+    var protectFd: ((Int) -> Boolean)? = null
+
     // ── gomobile-generated class (present at runtime via libv2ray.aar / .so) ──
     // Declared as Any? so the app compiles even before the .aar is added.
     // Replace with: import go.Seq; import libv2ray.V2RayPoint etc. once AAR present.
     private var v2rayPoint: Any? = null
+
+    /**
+     * V2RayVPNServiceSupportsSet implementation passed to libv2ray.newV2RayPoint().
+     * libv2ray calls protect() for each raw socket fd before connecting to the VPN server.
+     * Without this, every Xray outbound socket re-enters the TUN → infinite routing loop.
+     *
+     * Uncomment the interface declaration and all method bodies once libv2ray.aar is present.
+     */
+    /* -- Enable after adding libv2ray.aar --
+    private class NikoV2RayCallback : libv2ray.V2RayVPNServiceSupportsSet {
+        override fun protect(socket: Long): Boolean {
+            return protectFd?.invoke(socket.toInt()) ?: false
+        }
+        override fun onEmitStatus(level: Int, msg: String?): Long = 0
+        override fun setup(info: String?): Long = 0
+        override fun shutdown(): Long = 0
+        override fun getTag(): String = "NikoV2Ray"
+        override fun prepare(): String = ""
+        override fun stateChanged(state: String?, msg: String?) {}
+    }
+    -- End enable block -- */
 
     fun isLibraryPresent(): Boolean {
         return try {
@@ -45,7 +74,9 @@ object XrayManager {
         }
         return try {
             // ── Real implementation (uncomment after adding libv2ray.aar) ──
-            // val point = Libv2ray.newV2RayPoint(V2RayVPNServiceSupportsSet(), false)
+            // NikoV2RayCallback.protect() forwards each fd to VpnService.protect()
+            // so Xray's outbound sockets bypass TUN and reach the network directly.
+            // val point = Libv2ray.newV2RayPoint(NikoV2RayCallback(), false)
             // point.configureFileContent = jsonConfig
             // point.runLoop(false)
             // v2rayPoint = point

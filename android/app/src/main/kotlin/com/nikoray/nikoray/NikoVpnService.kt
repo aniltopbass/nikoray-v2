@@ -11,7 +11,6 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
-import java.net.Socket
 
 class NikoVpnService : VpnService() {
 
@@ -43,6 +42,8 @@ class NikoVpnService : VpnService() {
         super.onCreate()
         instance = this
         createNotificationChannel()
+        // Wire VpnService.protect() to XrayManager so outbound sockets bypass the tunnel
+        XrayManager.protectFd = { fd -> protect(fd) }
         Log.i("NikoVPN", "Service created")
     }
 
@@ -63,6 +64,7 @@ class NikoVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        XrayManager.protectFd = null
         instance = null
         stopVpn()
         super.onDestroy()
@@ -104,9 +106,8 @@ class NikoVpnService : VpnService() {
 
             val tunFd = tunInterface!!.fd
 
-            // 4. Protect the socket that tun2socks/Xray uses to reach the server
-            //    so it bypasses the VPN tunnel and goes directly to the network.
-            protectSocket(tunFd)
+            // 4. Xray outbound sockets are protected via XrayManager.protectFd (wired in onCreate).
+            //    tun2socks connects to 127.0.0.1 (loopback) — no protect() needed there.
 
             // 5. Start tun2socks: reads from TUN fd, forwards to Xray SOCKS5
             val t2sOk = Tun2SocksManager.start(tunFd, SOCKS5_PORT, cacheDir)
@@ -142,19 +143,6 @@ class NikoVpnService : VpnService() {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
-
-    /** Protect a probe socket to discover the real outgoing fd, then protect all Xray outgoing sockets. */
-    private fun protectSocket(tunFd: Int) {
-        // Protect a real outbound socket so traffic to the VPN server bypasses the tunnel.
-        // In a full implementation, Xray/tun2socks sockets are protected via the VpnService.protect() call
-        // that must happen BEFORE those sockets connect. This is done via the "protect" callback in libv2ray.
-        // Here we demonstrate the pattern with a probe socket:
-        try {
-            val probe = Socket()
-            protect(probe)  // VpnService.protect(Socket)
-            probe.close()
-        } catch (_: Exception) {}
-    }
 
     private fun parseConfig(raw: String) {
         if (raw.isEmpty()) return
