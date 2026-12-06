@@ -13,14 +13,13 @@ import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 
 class NikoVpnService : VpnService() {
-
     companion object {
         const val ACTION_START = "com.nikoray.nikoray.START_VPN"
-        const val ACTION_STOP  = "com.nikoray.nikoray.STOP_VPN"
+        const val ACTION_STOP = "com.nikoray.nikoray.STOP_VPN"
         const val EXTRA_CONFIG = "vpn_config"
         const val NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "nikoray_vpn"
-        const val SOCKS5_PORT = 10808  // Local SOCKS5 port Xray listens on
+        const val SOCKS5_PORT = 10808 // Local SOCKS5 port Xray listens on
 
         var instance: NikoVpnService? = null
             private set
@@ -47,12 +46,17 @@ class NikoVpnService : VpnService() {
         Log.i("NikoVPN", "Service created")
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopVpn()
                 return START_NOT_STICKY
             }
+
             ACTION_START -> {
                 val rawConfig = intent.getStringExtra(EXTRA_CONFIG) ?: ""
                 parseConfig(rawConfig)
@@ -89,14 +93,17 @@ class NikoVpnService : VpnService() {
             Thread.sleep(300)
 
             // 3. Build TUN interface
-            val builder = Builder()
-                .setSession("Nikoray")
-                .setMtu(8500)
-                .addAddress("10.0.0.2", 24)
-                .addRoute("0.0.0.0", 0)           // Route all IPv4
-                .addRoute("::", 0)                 // Route all IPv6
-                .addDnsServer("8.8.8.8")
-                .addDnsServer("1.1.1.1")
+            val builder =
+                Builder()
+                    .setSession("Nikoray")
+                    .setMtu(8500)
+                    .addAddress("10.0.0.2", 24)
+                    .addRoute("0.0.0.0", 0) // Route all IPv4
+                    // No ::/0 route: the proxy server has no IPv6 egress, so v6 connections
+                    // would "connect" locally then die. Without a v6 route Android blocks v6
+                    // for this VPN and apps fall back to IPv4 immediately.
+                    .addDnsServer("8.8.8.8")
+                    .addDnsServer("1.1.1.1")
 
             // Exclude our own app from the tunnel (avoids routing loops)
             builder.addDisallowedApplication(packageName)
@@ -117,7 +124,6 @@ class NikoVpnService : VpnService() {
             startForeground(NOTIFICATION_ID, buildNotification("Bağlı"))
             onConnected?.invoke()
             Log.i("NikoVPN", "VPN tunnel up — protocol=$protocol, SOCKS5=127.0.0.1:$SOCKS5_PORT")
-
         } catch (e: Exception) {
             Log.e("NikoVPN", "startVpn error: ${e.message}", e)
             onError?.invoke(e.message ?: "Bilinmeyen hata")
@@ -165,27 +171,34 @@ class NikoVpnService : VpnService() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID, "Nikoray VPN",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "VPN bağlantı durumu" }
+            val channel =
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Nikoray VPN",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { description = "VPN bağlantı durumu" }
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification(status: String): Notification {
-        val stopIntent = PendingIntent.getService(
-            this, 0,
-            Intent(this, NikoVpnService::class.java).apply { action = ACTION_STOP },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val openIntent = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val stopIntent =
+            PendingIntent.getService(
+                this,
+                0,
+                Intent(this, NikoVpnService::class.java).apply { action = ACTION_STOP },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val openIntent =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        return NotificationCompat
+            .Builder(this, CHANNEL_ID)
             .setContentTitle("Nikoray")
             .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_lock_lock)

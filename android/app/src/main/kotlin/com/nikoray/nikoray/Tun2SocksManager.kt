@@ -20,7 +20,11 @@ object Tun2SocksManager {
         }
     }
 
-    fun start(tunFd: Int, socksPort: Int, cacheDir: File): Boolean {
+    fun start(
+        tunFd: Int,
+        socksPort: Int,
+        cacheDir: File,
+    ): Boolean {
         if (running) stop()
         val configFile = writeConfig(socksPort, cacheDir)
 
@@ -35,15 +39,19 @@ object Tun2SocksManager {
         running = true
 
         // TProxyStartService blocks until TProxyStopService() is called, run on dedicated thread
-        thread = Thread({
-            try {
-                svc.TProxyStartService(configFile.absolutePath, tunFd)
-            } catch (e: Exception) {
-                Log.e(TAG, "tun2socks crash: ${e.message}")
-            } finally {
-                running = false
+        thread =
+            Thread({
+                try {
+                    svc.TProxyStartService(configFile.absolutePath, tunFd)
+                } catch (e: Exception) {
+                    Log.e(TAG, "tun2socks crash: ${e.message}")
+                } finally {
+                    running = false
+                }
+            }, "tun2socks").apply {
+                isDaemon = true
+                start()
             }
-        }, "tun2socks").apply { isDaemon = true; start() }
 
         Log.i(TAG, "tun2socks started, TUN fd=$tunFd, SOCKS5 127.0.0.1:$socksPort")
         return true
@@ -51,19 +59,31 @@ object Tun2SocksManager {
 
     fun stop() {
         running = false
-        try { proxy?.TProxyStopService() } catch (_: Exception) {}
+        try {
+            proxy?.TProxyStopService()
+        } catch (_: Exception) {
+        }
         thread?.join(2000)
         thread = null
         proxy = null
         Log.i(TAG, "tun2socks stopped")
     }
 
-    fun getStats(): LongArray? = try { proxy?.TProxyGetStats() } catch (_: Exception) { null }
+    fun getStats(): LongArray? =
+        try {
+            proxy?.TProxyGetStats()
+        } catch (_: Exception) {
+            null
+        }
 
     fun isRunning() = running
 
-    private fun writeConfig(socksPort: Int, cacheDir: File): File {
-        val yaml = """
+    private fun writeConfig(
+        socksPort: Int,
+        cacheDir: File,
+    ): File {
+        val yaml =
+            """
 tunnel:
   name: tun0
   mtu: 8500
@@ -78,7 +98,7 @@ misc:
   read-write-timeout: 60000
   log-file: stderr
   log-level: warn
-""".trimIndent()
+            """.trimIndent()
         val file = File(cacheDir, "tun2socks.yml")
         file.writeText(yaml)
         return file
