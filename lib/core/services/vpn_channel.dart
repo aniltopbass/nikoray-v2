@@ -12,7 +12,19 @@ class VpnChannel {
   static Stream<Map<String, dynamic>> get events {
     _eventStream ??= _events
         .receiveBroadcastStream()
-        .map((e) => Map<String, dynamic>.from(e as Map));
+        .map<Map<String, dynamic>>((e) => e is Map
+            ? Map<String, dynamic>.from(e)
+            : <String, dynamic>{'event': 'error', 'message': e.toString()})
+        .transform(
+          StreamTransformer.fromHandlers(
+            handleError: (e, st, sink) {
+              // Native errors arrive as PlatformExceptions — convert to a data
+              // event instead of letting the error propagate, so the stream
+              // (and the app's ability to react to later events) stays alive.
+              sink.add(<String, dynamic>{'event': 'error', 'message': e.toString()});
+            },
+          ),
+        );
     return _eventStream!;
   }
 

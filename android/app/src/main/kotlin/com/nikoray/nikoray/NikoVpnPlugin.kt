@@ -114,7 +114,8 @@ class NikoVpnPlugin :
             if (resultCode == Activity.RESULT_OK) {
                 pendingConfig?.let { startVpnService(it) }
             } else {
-                eventSink?.error("VPN_PERMISSION_DENIED", "Kullanıcı VPN iznini reddetti", null)
+                // Send as a success event (map), not error() — error() kills the event stream
+                eventSink?.success(mapOf("event" to "error", "message" to "Kullanıcı VPN iznini reddetti"))
             }
             pendingConfig = null
             return true
@@ -146,7 +147,7 @@ class NikoVpnPlugin :
             putExtra(NikoVpnService.EXTRA_CONFIG, config)
         }
         context.startForegroundService(intent)
-        startStatsLoop()
+        // Stats loop starts AFTER connected event — not here
         Log.i(TAG, "VPN service start requested")
     }
 
@@ -163,18 +164,28 @@ class NikoVpnPlugin :
 
     private fun startStatsLoop() {
         statsJob?.cancel()
+        var prevRx = 0L; var prevTx = 0L
         statsJob = scope.launch {
             while (isActive) {
                 delay(2000)
+                // Stop loop if VPN service died
+                if (NikoVpnService.instance == null) break
+
+                // TProxyGetStats() returns [tx_packets, tx_bytes, rx_packets, rx_bytes]
+                val rawStats = Tun2SocksManager.getStats()
+                val tx = rawStats?.getOrNull(1) ?: 0L
+                val rx = rawStats?.getOrNull(3) ?: 0L
+                val dlKbs = ((rx - prevRx).coerceAtLeast(0) / 2).toDouble()
+                val ulKbs = ((tx - prevTx).coerceAtLeast(0) / 2).toDouble()
+                prevRx = rx; prevTx = tx
+
                 val ping = measurePing("8.8.8.8")
-                val stats = mapOf(
-                    "ping" to ping,
-                    "downloadSpeed" to (50 + (System.currentTimeMillis() % 200)),
-                    "uploadSpeed" to (10 + (System.currentTimeMillis() % 50)),
-                    "connected" to (NikoVpnService.instance != null)
-                )
                 withContext(Dispatchers.Main) {
-                    eventSink?.success(stats)
+                    eventSink?.success(mapOf(
+                        "downloadSpeed" to dlKbs,
+                        "uploadSpeed"   to ulKbs,
+                        "ping"          to ping
+                    ))
                 }
             }
         }
@@ -191,6 +202,7 @@ class NikoVpnPlugin :
         NikoVpnService.onConnected = {
             scope.launch(Dispatchers.Main) {
                 eventSink?.success(mapOf("event" to "connected"))
+                startStatsLoop()   // start AFTER tunnel is confirmed up
             }
         }
         NikoVpnService.onDisconnected = {
@@ -201,7 +213,8 @@ class NikoVpnPlugin :
         }
         NikoVpnService.onError = { msg ->
             scope.launch(Dispatchers.Main) {
-                eventSink?.error("VPN_ERROR", msg, null)
+                // Send as success event (map) not error() — error() kills the Dart stream
+                eventSink?.success(mapOf("event" to "error", "message" to msg))
             }
         }
     }

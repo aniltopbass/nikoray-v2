@@ -7,13 +7,10 @@ class MainShell extends StatelessWidget {
   const MainShell({super.key, required this.child});
 
   static const _tabs = [
-    (icon: Icons.home_rounded, label: 'Anasayfa', path: '/'),
-    (icon: Icons.wifi_tethering_rounded, label: 'Protokol', path: '/protocols'),
-    (icon: Icons.code_rounded, label: 'Payload', path: '/payload'),
-    (icon: Icons.dns_rounded, label: 'DNS', path: '/dns'),
-    (icon: Icons.folder_rounded, label: 'Config', path: '/config'),
-    (icon: Icons.terminal_rounded, label: 'Loglar', path: '/logs'),
-    (icon: Icons.settings_rounded, label: 'Ayarlar', path: '/settings'),
+    (icon: Icons.home_rounded,     label: 'Ana Sayfa', path: '/'),
+    (icon: Icons.folder_rounded,   label: 'Configler', path: '/config'),
+    (icon: Icons.build_rounded,    label: 'Araçlar',   path: '/tools'),
+    (icon: Icons.settings_rounded, label: 'Ayarlar',   path: '/settings'),
   ];
 
   int _selectedIndex(BuildContext context) {
@@ -32,11 +29,13 @@ class MainShell extends StatelessWidget {
         selectedIndex: _selectedIndex(context),
         onDestinationSelected: (i) => context.go(_tabs[i].path),
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-        destinations: _tabs.map((t) => NavigationDestination(
-          icon: Icon(t.icon, color: AppColors.textHint),
-          selectedIcon: Icon(t.icon, color: AppColors.primary),
-          label: t.label,
-        )).toList(),
+        destinations: _tabs
+            .map((t) => NavigationDestination(
+                  icon: Icon(t.icon, color: AppColors.textHint),
+                  selectedIcon: Icon(t.icon, color: AppColors.primary),
+                  label: t.label,
+                ))
+            .toList(),
       ),
     );
   }

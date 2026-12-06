@@ -55,6 +55,7 @@ class NikoConnectionState {
 
 class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
   Timer? _uptimeTimer;
+  Timer? _connectTimeout;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
 
   ConnectionNotifier() : super(const NikoConnectionState()) {
@@ -72,6 +73,11 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
           _onNativeConnected();
         } else if (evtType == 'disconnected') {
           _onNativeDisconnected();
+        } else if (evtType == 'error') {
+          final msg = event['message'] as String? ?? 'Bilinmeyen hata';
+          _addLog('[HATA] $msg');
+          state = state.copyWith(status: ConnectionStatus.error);
+          _stopUptimeTimer();
         } else {
           // Stats update
           final dl = (event['downloadSpeed'] as num?)?.toDouble() ?? 0;
@@ -81,13 +87,18 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
         }
       },
       onError: (e) {
-        _addLog('Platform channel error: $e');
+        // cancelOnError: false — stream stays alive after error
+        _addLog('[HATA] Platform: $e');
         state = state.copyWith(status: ConnectionStatus.error);
+        _stopUptimeTimer();
       },
+      cancelOnError: false,  // stream stays alive so next connect attempt works
     );
   }
 
   void _onNativeConnected() {
+    _connectTimeout?.cancel();
+    _connectTimeout = null;
     state = state.copyWith(status: ConnectionStatus.connected);
     _addLog('VPN bağlantısı kuruldu.');
     _startUptimeTimer();
@@ -125,21 +136,35 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
   Future<void> connect(VpnConfig config) async {
     state = state.copyWith(
         status: ConnectionStatus.connecting, activeConfig: config);
-    _addLog(
-        'Bağlanıyor: ${config.host}:${config.port} [${config.protocol.toUpperCase()}]...');
+    final sni = config.settings['sni']?.toString() ?? '';
+    final net = config.settings['network']?.toString() ?? 'tcp';
+    final tls = config.settings['tls']?.toString() ?? '';
+    _addLog('── Bağlanıyor ──────────────────────');
+    _addLog('Sunucu : ${config.host}:${config.port}');
+    _addLog('Protokol: ${config.protocol.toUpperCase()} | Ağ: $net | TLS: ${tls.isNotEmpty ? tls : 'yok'}');
+    if (sni.isNotEmpty) _addLog('SNI    : $sni');
+    _addLog('────────────────────────────────────');
 
     if (_isAndroidOrIos) {
       try {
         await VpnChannel.connect(config);
-        // Status update comes via event channel (onConnected callback)
+        // Start 20-second timeout — if connected event doesn't arrive, report error
+        _connectTimeout?.cancel();
+        _connectTimeout = Timer(const Duration(seconds: 20), () {
+          if (state.status == ConnectionStatus.connecting) {
+            _addLog('[HATA] Bağlantı zaman aşımına uğradı (20s)');
+            state = state.copyWith(
+                status: ConnectionStatus.error, clearActive: true);
+          }
+        });
       } catch (e) {
-        _addLog('Bağlantı hatası: $e');
+        _addLog('[HATA] VPN başlatılamadı: $e');
         state = state.copyWith(
             status: ConnectionStatus.error, clearActive: true);
       }
     } else {
-      // Desktop / web: simulate for development
-      await Future.delayed(const Duration(seconds: 2));
+      // Desktop/web: simulate
+      await Future.delayed(const Duration(seconds: 1));
       _onNativeConnected();
     }
   }
@@ -159,6 +184,13 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
     } else {
       await Future.delayed(const Duration(milliseconds: 500));
       _onNativeDisconnected();
+    }
+  }
+
+  void selectConfig(VpnConfig config) {
+    if (state.status == ConnectionStatus.disconnected ||
+        state.status == ConnectionStatus.error) {
+      state = state.copyWith(activeConfig: config);
     }
   }
 
@@ -197,6 +229,7 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
 
   @override
   void dispose() {
+    _connectTimeout?.cancel();
     _stopUptimeTimer();
     _eventSub?.cancel();
     super.dispose();

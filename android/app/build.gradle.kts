@@ -6,8 +6,8 @@ plugins {
 
 android {
     namespace = "com.nikoray.nikoray"
-    compileSdk = 35
-    ndkVersion = "26.3.11579264"
+    compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,7 +20,7 @@ android {
 
     defaultConfig {
         applicationId = "com.nikoray.nikoray"
-        minSdk = 23
+        minSdk = flutter.minSdkVersion
         targetSdk = 35
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -49,6 +49,10 @@ android {
             jniLibs.srcDirs("src/main/jniLibs")
         }
     }
+}
+
+dependencies {
+    implementation(files("libs/libv2ray.aar"))
 }
 
 flutter {

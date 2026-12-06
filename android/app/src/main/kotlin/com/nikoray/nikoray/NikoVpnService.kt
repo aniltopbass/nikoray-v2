@@ -149,8 +149,11 @@ class NikoVpnService : VpnService() {
         try {
             val j = JSONObject(raw)
             protocol = j.optString("protocol", "direct")
-            val settingsObj = j.optJSONObject("settings")
             val map = mutableMapOf<String, Any>()
+            // host and port live at top-level — merge them first so outbound builders can use them
+            map["host"] = j.optString("host", "")
+            map["port"] = j.optInt("port", 443)
+            val settingsObj = j.optJSONObject("settings")
             settingsObj?.keys()?.forEach { k -> map[k] = settingsObj.get(k) }
             settings = map
         } catch (e: Exception) {
