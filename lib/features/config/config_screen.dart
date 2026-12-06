@@ -15,7 +15,7 @@ class ConfigScreen extends ConsumerStatefulWidget {
 class _ConfigScreenState extends ConsumerState<ConfigScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
-  final _uriCtrl  = TextEditingController();
+  final _uriCtrl = TextEditingController();
   final Set<String> _selected = {};
 
   @override
@@ -36,9 +36,9 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
   VpnConfig? _parseUri(String raw) {
     final uri = raw.trim();
     try {
-      if (uri.startsWith('vmess://'))  return _parseVmess(uri);
-      if (uri.startsWith('vless://'))  return _parseVless(uri);
-      if (uri.startsWith('ss://'))     return _parseSs(uri);
+      if (uri.startsWith('vmess://')) return _parseVmess(uri);
+      if (uri.startsWith('vless://')) return _parseVless(uri);
+      if (uri.startsWith('ss://')) return _parseSs(uri);
       if (uri.startsWith('trojan://')) return _parseTrojan(uri);
     } catch (e) {
       _snack('Parse hatası: $e');
@@ -60,20 +60,20 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
     final m = jsonDecode(json) as Map<String, dynamic>;
 
     final psRaw = _s(m, 'ps');
-    final add   = _s(m, 'add');
-    final name  = psRaw.isNotEmpty ? psRaw : '$add:${m['port']}';
-    final host  = add;
-    final port  = int.tryParse(m['port']?.toString() ?? '') ?? 443;
-    final uuid  = _s(m, 'id');
-    final aid   = int.tryParse(m['aid']?.toString() ?? '') ?? 0;
-    final scy   = _s(m, 'scy', 'auto');
+    final add = _s(m, 'add');
+    final name = psRaw.isNotEmpty ? psRaw : '$add:${m['port']}';
+    final host = add;
+    final port = int.tryParse(m['port']?.toString() ?? '') ?? 443;
+    final uuid = _s(m, 'id');
+    final aid = int.tryParse(m['aid']?.toString() ?? '') ?? 0;
+    final scy = _s(m, 'scy', 'auto');
     final network = _s(m, 'net', 'tcp');
-    final wsPath  = _s(m, 'path', '/');
-    final wsHost  = _s(m, 'host');
-    final tls     = _s(m, 'tls');
-    final sni     = _s(m, 'sni');
-    final fp      = _s(m, 'fp');
-    final alpn    = _s(m, 'alpn');
+    final wsPath = _s(m, 'path', '/');
+    final wsHost = _s(m, 'host');
+    final tls = _s(m, 'tls');
+    final sni = _s(m, 'sni');
+    final fp = _s(m, 'fp');
+    final alpn = _s(m, 'alpn');
 
     return VpnConfig(
       id: 'vmess-${DateTime.now().millisecondsSinceEpoch}',
@@ -100,20 +100,23 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
   VpnConfig _parseVless(String uri) {
     // vless://uuid@host:port?params#name
     final u = Uri.parse(uri.replaceFirst('vless://', 'https://'));
-    final uuid     = u.userInfo;
-    final host     = u.host;
-    final port     = u.port == 0 ? 443 : u.port;
-    final name     = Uri.decodeComponent(u.fragment.isNotEmpty ? u.fragment : '$host:$port');
-    final q        = u.queryParameters;
+    final uuid = u.userInfo;
+    final host = u.host;
+    final port = u.port == 0 ? 443 : u.port;
+    final name =
+        Uri.decodeComponent(u.fragment.isNotEmpty ? u.fragment : '$host:$port');
+    final q = u.queryParameters;
     final security = q['security'] ?? 'none';
-    final network  = q['type'] ?? 'tcp';
-    final sni      = q['sni'] ?? q['serverName'] ?? '';
-    final pbk      = q['pbk'] ?? '';
-    final sid      = q['sid'] ?? '';
-    final fp       = q['fp'] ?? '';
-    final flow     = q['flow'] ?? '';
-    final wsPath   = q['path'] ?? '/';
-    final wsHost   = q['host'] ?? '';
+    final network = q['type'] ?? 'tcp';
+    final sni = q['sni'] ?? q['serverName'] ?? '';
+    final pbk = q['pbk'] ?? '';
+    final sid = q['sid'] ?? '';
+    final fp = q['fp'] ?? '';
+    final flow = q['flow'] ?? '';
+    final wsPath = q['path'] ?? '/';
+    final wsHost = q['host'] ?? '';
+    final allowInsecure =
+        q['allowInsecure'] == '1' || q['allowInsecure'] == 'true';
 
     return VpnConfig(
       id: 'vless-${DateTime.now().millisecondsSinceEpoch}',
@@ -132,6 +135,7 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
         'fp': fp,
         'wsPath': wsPath,
         'wsHost': wsHost,
+        'allowInsecure': allowInsecure,
       },
       createdAt: DateTime.now(),
     );
@@ -155,10 +159,10 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
     if (work.contains('@')) {
       final atIdx = work.lastIndexOf('@');
       final credB64 = work.substring(0, atIdx);
-      final addr    = work.substring(atIdx + 1);
-      final cred    = utf8.decode(base64.decode(base64.normalize(credB64)));
+      final addr = work.substring(atIdx + 1);
+      final cred = utf8.decode(base64.decode(base64.normalize(credB64)));
       final colonIdx = cred.indexOf(':');
-      method   = cred.substring(0, colonIdx);
+      method = cred.substring(0, colonIdx);
       password = cred.substring(colonIdx + 1);
       final addrParts = addr.split(':');
       host = addrParts[0];
@@ -167,10 +171,10 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
       final decoded = utf8.decode(base64.decode(base64.normalize(work)));
       // method:password@host:port
       final atIdx = decoded.lastIndexOf('@');
-      final cred  = decoded.substring(0, atIdx);
-      final addr  = decoded.substring(atIdx + 1);
+      final cred = decoded.substring(0, atIdx);
+      final addr = decoded.substring(atIdx + 1);
       final colonIdx = cred.indexOf(':');
-      method   = cred.substring(0, colonIdx);
+      method = cred.substring(0, colonIdx);
       password = cred.substring(colonIdx + 1);
       final addrParts = addr.split(':');
       host = addrParts[0];
@@ -190,13 +194,14 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
 
   VpnConfig _parseTrojan(String uri) {
     // trojan://password@host:port?params#name
-    final u    = Uri.parse(uri.replaceFirst('trojan://', 'https://'));
+    final u = Uri.parse(uri.replaceFirst('trojan://', 'https://'));
     final pass = u.userInfo;
     final host = u.host;
     final port = u.port == 0 ? 443 : u.port;
-    final name = Uri.decodeComponent(u.fragment.isNotEmpty ? u.fragment : '$host:$port');
-    final q    = u.queryParameters;
-    final sni  = q['sni'] ?? q['serverName'] ?? host;
+    final name =
+        Uri.decodeComponent(u.fragment.isNotEmpty ? u.fragment : '$host:$port');
+    final q = u.queryParameters;
+    final sni = q['sni'] ?? q['serverName'] ?? host;
 
     return VpnConfig(
       id: 'trojan-${DateTime.now().millisecondsSinceEpoch}',
@@ -211,10 +216,14 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
 
   void _import() {
     final text = _uriCtrl.text.trim();
-    if (text.isEmpty) { _snack('URI girin'); return; }
+    if (text.isEmpty) {
+      _snack('URI girin');
+      return;
+    }
 
     // Support multiple lines
-    final lines = text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty);
+    final lines =
+        text.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty);
     int added = 0;
     for (final line in lines) {
       final cfg = _parseUri(line);
@@ -273,7 +282,9 @@ class _ConfigScreenState extends ConsumerState<ConfigScreen>
       body: TabBarView(
         controller: _tabs,
         children: [
-          _SavedTab(configs: configs, selected: _selected,
+          _SavedTab(
+              configs: configs,
+              selected: _selected,
               onDelete: (id) =>
                   ref.read(configListProvider.notifier).remove(id)),
           _AddTab(ctrl: _uriCtrl, onImport: _import),
@@ -292,19 +303,17 @@ class _SavedTab extends ConsumerWidget {
   final Set<String> selected;
   final void Function(String) onDelete;
   const _SavedTab(
-      {required this.configs,
-      required this.selected,
-      required this.onDelete});
+      {required this.configs, required this.selected, required this.onDelete});
 
   static const _pc = {
-    'vmess':        Color(0xFF4FC3F7),
-    'vless':        Color(0xFFCE93D8),
-    'trojan':       Color(0xFFEF9A9A),
-    'shadowsocks':  Color(0xFF80CBC4),
-    'ss':           Color(0xFF80CBC4),
-    'wireguard':    Color(0xFFA5D6A7),
-    'ssh':          Color(0xFFFFCC80),
-    'hysteria2':    AppColors.primary,
+    'vmess': Color(0xFF4FC3F7),
+    'vless': Color(0xFFCE93D8),
+    'trojan': Color(0xFFEF9A9A),
+    'shadowsocks': Color(0xFF80CBC4),
+    'ss': Color(0xFF80CBC4),
+    'wireguard': Color(0xFFA5D6A7),
+    'ssh': Color(0xFFFFCC80),
+    'hysteria2': AppColors.primary,
   };
 
   @override
@@ -318,12 +327,10 @@ class _SavedTab extends ConsumerWidget {
                 size: 52, color: AppColors.textHint),
             SizedBox(height: 12),
             Text('Henüz config yok',
-                style: TextStyle(
-                    color: AppColors.textHint, fontSize: 14)),
+                style: TextStyle(color: AppColors.textHint, fontSize: 14)),
             SizedBox(height: 6),
             Text('EKLE sekmesine vmess/vless/ss URI yapıştır',
-                style: TextStyle(
-                    color: AppColors.textHint, fontSize: 12)),
+                style: TextStyle(color: AppColors.textHint, fontSize: 12)),
           ],
         ),
       );
@@ -344,8 +351,8 @@ class _SavedTab extends ConsumerWidget {
             color: Colors.red.withAlpha(40),
             alignment: Alignment.centerRight,
             padding: const EdgeInsets.only(right: 20),
-            child: const Icon(Icons.delete_rounded,
-                color: Colors.red, size: 20),
+            child:
+                const Icon(Icons.delete_rounded, color: Colors.red, size: 20),
           ),
           child: ListTile(
             contentPadding:
@@ -363,9 +370,7 @@ class _SavedTab extends ConsumerWidget {
                       ? cfg.protocol.substring(0, 4).toUpperCase()
                       : cfg.protocol.toUpperCase(),
                   style: TextStyle(
-                      color: pc,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800),
+                      color: pc, fontSize: 11, fontWeight: FontWeight.w800),
                 ),
               ),
             ),
@@ -376,16 +381,12 @@ class _SavedTab extends ConsumerWidget {
                     fontWeight: FontWeight.w500),
                 overflow: TextOverflow.ellipsis),
             subtitle: Text('${cfg.host}:${cfg.port}',
-                style: const TextStyle(
-                    color: AppColors.textHint, fontSize: 11)),
+                style:
+                    const TextStyle(color: AppColors.textHint, fontSize: 11)),
             trailing: IconButton(
               icon: Icon(
-                cfg.isFavorite
-                    ? Icons.star_rounded
-                    : Icons.star_border_rounded,
-                color: cfg.isFavorite
-                    ? AppColors.primary
-                    : AppColors.textHint,
+                cfg.isFavorite ? Icons.star_rounded : Icons.star_border_rounded,
+                color: cfg.isFavorite ? AppColors.primary : AppColors.textHint,
                 size: 20,
               ),
               onPressed: () => ref
@@ -431,10 +432,9 @@ class _AddTab extends StatelessWidget {
             maxLines: 8,
             minLines: 4,
             decoration: InputDecoration(
-              hintText:
-                  'vmess://...\nvless://...\nss://...\ntrojan://...',
-              hintStyle: const TextStyle(
-                  color: AppColors.textHint, fontSize: 12),
+              hintText: 'vmess://...\nvless://...\nss://...\ntrojan://...',
+              hintStyle:
+                  const TextStyle(color: AppColors.textHint, fontSize: 12),
               filled: true,
               fillColor: AppColors.card,
               border: OutlineInputBorder(
@@ -447,16 +447,15 @@ class _AddTab extends StatelessWidget {
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(4),
-                borderSide: const BorderSide(
-                    color: AppColors.primary, width: 1.5),
+                borderSide:
+                    const BorderSide(color: AppColors.primary, width: 1.5),
               ),
               contentPadding: const EdgeInsets.all(12),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.paste_rounded,
                     color: AppColors.textHint, size: 18),
                 onPressed: () async {
-                  final data =
-                      await Clipboard.getData(Clipboard.kTextPlain);
+                  final data = await Clipboard.getData(Clipboard.kTextPlain);
                   if (data?.text != null) {
                     ctrl.text = data!.text!;
                   }
@@ -479,8 +478,7 @@ class _AddTab extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                       letterSpacing: 2)),
               style: OutlinedButton.styleFrom(
-                side: const BorderSide(
-                    color: AppColors.primary, width: 1.5),
+                side: const BorderSide(color: AppColors.primary, width: 1.5),
                 backgroundColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(2)),
@@ -497,8 +495,10 @@ class _AddTab extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   letterSpacing: 1.5)),
           const SizedBox(height: 12),
-          _FormatRow('vmess://', 'VMess (Base64 JSON)', const Color(0xFF4FC3F7)),
-          _FormatRow('vless://', 'VLESS + Reality / TLS', const Color(0xFFCE93D8)),
+          _FormatRow(
+              'vmess://', 'VMess (Base64 JSON)', const Color(0xFF4FC3F7)),
+          _FormatRow(
+              'vless://', 'VLESS + Reality / TLS', const Color(0xFFCE93D8)),
           _FormatRow('ss://', 'Shadowsocks', const Color(0xFF80CBC4)),
           _FormatRow('trojan://', 'Trojan', const Color(0xFFEF9A9A)),
           const SizedBox(height: 8),
@@ -525,8 +525,7 @@ class _FormatRow extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
               color: color.withAlpha(20),
               borderRadius: BorderRadius.circular(4),

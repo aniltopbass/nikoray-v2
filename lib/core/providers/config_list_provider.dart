@@ -1,15 +1,47 @@
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/vpn_config.dart';
 
+const _prefsKey = 'configs_v1';
+
 class ConfigListNotifier extends StateNotifier<List<VpnConfig>> {
-  ConfigListNotifier() : super(_demoConfigs);
+  ConfigListNotifier() : super(_demoConfigs) {
+    _load();
+  }
 
-  void add(VpnConfig config) => state = [...state, config];
+  Future<void> _load() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_prefsKey);
+      if (raw == null) return;
+      state = (jsonDecode(raw) as List)
+          .map((e) => VpnConfig.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      // corrupt data: keep the demo list rather than crash on startup
+    }
+  }
 
-  void remove(String id) => state = state.where((c) => c.id != id).toList();
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        _prefsKey, jsonEncode(state.map((c) => c.toJson()).toList()));
+  }
 
-  void update(VpnConfig config) =>
-      state = state.map((c) => c.id == config.id ? config : c).toList();
+  void add(VpnConfig config) {
+    state = [...state, config];
+    _save();
+  }
+
+  void remove(String id) {
+    state = state.where((c) => c.id != id).toList();
+    _save();
+  }
+
+  void update(VpnConfig config) {
+    state = state.map((c) => c.id == config.id ? config : c).toList();
+    _save();
+  }
 }
 
 final configListProvider =
