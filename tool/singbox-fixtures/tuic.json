@@ -1,0 +1,47 @@
+{
+ "log": {
+  "level": "warn",
+  "timestamp": false
+ },
+ "dns": {
+  "servers": [
+   {
+    "type": "udp",
+    "tag": "dns-direct",
+    "server": "1.1.1.1"
+   }
+  ]
+ },
+ "inbounds": [
+  {
+   "type": "socks",
+   "tag": "socks-in",
+   "listen": "127.0.0.1",
+   "listen_port": 10810
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "proxy",
+   "server": "203.0.113.6",
+   "server_port": 443,
+   "type": "tuic",
+   "uuid": "11111111-2222-3333-4444-555555555555",
+   "password": "pw",
+   "congestion_control": "bbr",
+   "udp_relay_mode": "native",
+   "tls": {
+    "enabled": true,
+    "server_name": "tuic.example.com",
+    "insecure": false,
+    "alpn": [
+     "h3"
+    ]
+   }
+  }
+ ],
+ "route": {
+  "final": "proxy",
+  "default_domain_resolver": "dns-direct"
+ }
+}

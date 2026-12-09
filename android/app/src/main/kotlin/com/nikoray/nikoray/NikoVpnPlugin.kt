@@ -275,6 +275,11 @@ class NikoVpnPlugin :
                 eventSink?.success(mapOf("event" to "log", "message" to line))
             }
         }
+        HelperEngines.onLog = { line ->
+            scope.launch(Dispatchers.Main) {
+                eventSink?.success(mapOf("event" to "log", "message" to line))
+            }
+        }
     }
 
     // ── Device helpers ───────────────────────────────────────────────────────

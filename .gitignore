@@ -46,3 +46,8 @@ app.*.map.json
 
 # Large native bundles (provided locally)
 android/app/libs/
+
+# Helper engines are built / downloaded by CI
+android/app/src/main/jniLibs/*/libnikotunnel.so
+android/app/src/main/jniLibs/*/libsingbox.so
+native/nikotunnel/nikotunnel

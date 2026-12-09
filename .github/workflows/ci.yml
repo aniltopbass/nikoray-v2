@@ -12,6 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  SING_BOX_VERSION: 1.14.8
+
 jobs:
   analyze:
     runs-on: ubuntu-latest
@@ -28,6 +31,28 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: test
         run: flutter test
+
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: native/nikotunnel/go.mod
+      - name: nikotunnel tests (SSH, payload, SSL, WebSocket, udpgw)
+        working-directory: native/nikotunnel
+        run: |
+          go mod tidy
+          go vet ./...
+          go test -count=1 -v ./...
+      - name: sing-box config check
+        run: |
+          curl -fsSL -o sb.tgz "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-linux-amd64.tar.gz"
+          tar xzf sb.tgz
+          for f in tool/singbox-fixtures/*.json; do
+            echo "== $f"; ./sing-box-${SING_BOX_VERSION}-linux-amd64/sing-box check -c "$f"
+          done
 
   shots:
     runs-on: ubuntu-latest
@@ -62,6 +87,7 @@ jobs:
           git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" ci-shots
 
   apk:
+    needs: [analyze, engine]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,6 +95,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: native/nikotunnel/go.mod
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -79,17 +109,46 @@ jobs:
           mkdir -p android/app/libs
           curl -fsSL -o android/app/libs/libv2ray.aar \
             https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
-          ls -la android/app/libs
+      - name: nikotunnel (Go) → jniLibs
+        working-directory: native/nikotunnel
+        run: |
+          go mod tidy
+          build() { CGO_ENABLED=0 GOOS=linux GOARCH=$2 GOARM=$3 go build -trimpath -ldflags "-s -w" \
+            -o ../../android/app/src/main/jniLibs/$1/libnikotunnel.so . ; }
+          build arm64-v8a arm64 ""
+          build armeabi-v7a arm 7
+          build x86_64 amd64 ""
+          ls -la ../../android/app/src/main/jniLibs/*/
+      - name: sing-box → jniLibs
+        run: |
+          fetch() {
+            abi=$1; arch=$2
+            for os in android linux; do
+              url="https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-${os}-${arch}.tar.gz"
+              if curl -fsSL -o sb-$abi.tgz "$url"; then
+                mkdir -p sb-$abi && tar xzf sb-$abi.tgz -C sb-$abi --strip-components=1
+                cp sb-$abi/sing-box android/app/src/main/jniLibs/$abi/libsingbox.so
+                echo "$abi <- $os-$arch"; return 0
+              fi
+            done
+            echo "sing-box $arch not found"; return 1
+          }
+          fetch arm64-v8a arm64
+          fetch armeabi-v7a armv7
+          fetch x86_64 amd64
+          ls -la android/app/src/main/jniLibs/*/
       - run: flutter pub get
-      - name: build apk
-        run: flutter build apk --release
+      - name: build apk (per ABI)
+        run: flutter build apk --release --split-per-abi
       - name: publish pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk NikoRay-pro.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk NikoRay-pro-arm64.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk NikoRay-pro-armv7.apk
+          ls -la NikoRay-pro-*.apk
           gh release delete nikoray-pro-test -y --cleanup-tag || true
-          gh release create nikoray-pro-test NikoRay-pro.apk \
+          gh release create nikoray-pro-test NikoRay-pro-arm64.apk NikoRay-pro-armv7.apk \
             --prerelease --target "${GITHUB_SHA}" \
             --title "NikoRay Pro (test build)" \
-            --notes "nikoray-pro dalı, commit ${GITHUB_SHA}. Test imzasıyla imzalandı."
+            --notes "nikoray-pro dalı, commit ${GITHUB_SHA}. Test imzasıyla imzalandı. Çoğu telefon için arm64, eski 32-bit cihazlar için armv7."

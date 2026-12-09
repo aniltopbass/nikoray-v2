@@ -1,0 +1,53 @@
+{
+ "log": {
+  "level": "warn",
+  "timestamp": false
+ },
+ "dns": {
+  "servers": [
+   {
+    "type": "udp",
+    "tag": "dns-direct",
+    "server": "1.1.1.1"
+   }
+  ]
+ },
+ "inbounds": [
+  {
+   "type": "socks",
+   "tag": "socks-in",
+   "listen": "127.0.0.1",
+   "listen_port": 10810
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "proxy",
+   "server": "203.0.113.5",
+   "server_port": 443,
+   "type": "hysteria2",
+   "password": "secret",
+   "obfs": {
+    "type": "salamander",
+    "password": "obfs-pass"
+   },
+   "server_ports": [
+    "20000:30000"
+   ],
+   "up_mbps": 50,
+   "down_mbps": 200,
+   "tls": {
+    "enabled": true,
+    "server_name": "hy.example.com",
+    "insecure": false,
+    "alpn": [
+     "h3"
+    ]
+   }
+  }
+ ],
+ "route": {
+  "final": "proxy",
+  "default_domain_resolver": "dns-direct"
+ }
+}

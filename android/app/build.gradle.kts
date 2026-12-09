@@ -32,10 +32,6 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        ndk {
-            // ABIs supported by hev-socks5-tunnel and libv2ray
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-        }
     }
 
     signingConfigs {
@@ -67,6 +63,13 @@ android {
     //   android/app/src/main/jniLibs/arm64-v8a/libv2ray.so
     //   android/app/src/main/jniLibs/armeabi-v7a/libtun2socks.so
     //   android/app/src/main/jniLibs/armeabi-v7a/libv2ray.so
+    // Helper engines (libnikotunnel.so, libsingbox.so) are executables: they must be
+    // extracted to nativeLibraryDir so the VPN service can start them.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
     sourceSets {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")

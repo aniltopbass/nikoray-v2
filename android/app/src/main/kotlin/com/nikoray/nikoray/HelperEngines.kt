@@ -1,0 +1,355 @@
+package com.nikoray.nikoray
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
+
+/**
+ * Second-engine support. Protocols Xray cannot speak run in a helper process that
+ * exposes SOCKS5 on 127.0.0.1:[HELPER_PORT]; Xray then uses that as its outbound, so
+ * routing, DNS, per-app filter and hotspot keep working for every protocol.
+ *
+ *  - libnikotunnel.so  (native/nikotunnel, Go): SSH · SSH+Payload · SSH+SSL · SSH+WebSocket · SlowDNS
+ *  - libsingbox.so     (sing-box CLI):          Hysteria2 · TUIC · UDP Custom (Hysteria v1)
+ *
+ * Both binaries are packaged as jniLibs so Android extracts them executable.
+ */
+object HelperEngines {
+    private const val TAG = "NikoHelper"
+    const val HELPER_PORT = 10810
+
+    @Volatile private var process: Process? = null
+
+    @Volatile private var stopping = false
+
+    var onLog: ((String) -> Unit)? = null
+
+    /** Called when a running helper dies unexpectedly. */
+    var onExit: ((String) -> Unit)? = null
+
+    fun kindFor(protocol: String): String? =
+        when (protocol.lowercase()) {
+            "ssh", "slowdns" -> "nikotunnel"
+            "hysteria2", "hy2", "tuic", "udp-custom", "hysteria" -> "singbox"
+            else -> null
+        }
+
+    fun isSshFamily(protocol: String) = kindFor(protocol) == "nikotunnel"
+
+    /** Starts the helper and waits until it accepts connections. Returns null or an error message. */
+    fun start(
+        ctx: Context,
+        protocol: String,
+        s: Map<String, Any?>,
+        opt: JSONObject,
+    ): String? {
+        stop()
+        val kind = kindFor(protocol) ?: return null
+        val exe = File(ctx.applicationInfo.nativeLibraryDir, if (kind == "nikotunnel") "libnikotunnel.so" else "libsingbox.so")
+        if (!exe.exists()) return "Bu APK'da $kind motoru yok"
+        val cfgFile = File(ctx.filesDir, "$kind.json")
+        val config =
+            try {
+                if (kind == "nikotunnel") nikoTunnelConfig(protocol, s, opt) else singBoxConfig(protocol, s)
+            } catch (e: Exception) {
+                return "Profil hatalı: ${e.message}"
+            }
+        cfgFile.writeText(config)
+
+        val cmd =
+            if (kind == "nikotunnel") {
+                listOf(exe.absolutePath, "-c", cfgFile.absolutePath)
+            } else {
+                listOf(exe.absolutePath, "run", "-c", cfgFile.absolutePath, "-D", ctx.filesDir.absolutePath, "--disable-color")
+            }
+        stopping = false
+        val p =
+            try {
+                ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(kind == "singbox").start()
+            } catch (e: Exception) {
+                return "Motor başlatılamadı: ${e.message}"
+            }
+        process = p
+
+        val ready = CountDownLatch(1)
+        val error = AtomicReference<String?>(null)
+        thread(isDaemon = true, name = "helper-out") {
+            try {
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    if (kind == "nikotunnel") {
+                        val j =
+                            try {
+                                JSONObject(line)
+                            } catch (_: Exception) {
+                                null
+                            }
+                        val msg = j?.optString("m").orEmpty()
+                        when (j?.optString("t")) {
+                            "ready" -> ready.countDown()
+                            "error" -> {
+                                error.compareAndSet(null, msg)
+                                onLog?.invoke("[SSH] $msg")
+                                ready.countDown()
+                            }
+                            "reconnecting" -> onLog?.invoke("[SSH] Bağlantı koptu, yeniden bağlanılıyor…")
+                            "connected" -> onLog?.invoke("[SSH] Bağlı: $msg")
+                            null -> onLog?.invoke(line)
+                            else -> onLog?.invoke("[SSH] $msg")
+                        }
+                    } else {
+                        onLog?.invoke("[sing-box] $line")
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            val code =
+                try {
+                    p.waitFor()
+                } catch (_: Exception) {
+                    -1
+                }
+            if (ready.count > 0L) {
+                error.compareAndSet(null, "Motor kapandı (kod $code)")
+                ready.countDown()
+            } else if (!stopping) {
+                onExit?.invoke(error.get() ?: "Tünel motoru durdu (kod $code)")
+            }
+        }
+        if (kind == "nikotunnel") {
+            thread(isDaemon = true, name = "helper-err") {
+                try {
+                    p.errorStream.bufferedReader().forEachLine { onLog?.invoke("[SSH] $it") }
+                } catch (_: Exception) {
+                }
+            }
+        } else {
+            thread(isDaemon = true, name = "helper-wait") {
+                val deadline = System.currentTimeMillis() + 15000
+                while (System.currentTimeMillis() < deadline && ready.count > 0L) {
+                    if (portOpen(HELPER_PORT)) {
+                        ready.countDown()
+                        return@thread
+                    }
+                    Thread.sleep(150)
+                }
+            }
+        }
+
+        val timeout = if (protocol == "slowdns") 90L else 45L
+        if (!ready.await(timeout, TimeUnit.SECONDS)) {
+            stop()
+            return "Motor $timeout sn içinde hazır olmadı"
+        }
+        error.get()?.let {
+            stop()
+            return it
+        }
+        Log.i(TAG, "$kind ready on 127.0.0.1:$HELPER_PORT")
+        return null
+    }
+
+    fun stop() {
+        stopping = true
+        val p = process ?: return
+        process = null
+        try {
+            p.outputStream.close()
+            p.destroy()
+            if (!p.waitFor(1500, TimeUnit.MILLISECONDS)) p.destroyForcibly()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun portOpen(port: Int): Boolean =
+        try {
+            Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 200) }
+            true
+        } catch (_: Exception) {
+            false
+        }
+
+    // ── config builders ─────────────────────────────────────────────────────
+
+    private fun str(
+        s: Map<String, Any?>,
+        k: String,
+        def: String = "",
+    ): String {
+        val v = s[k] ?: return def
+        if (v == JSONObject.NULL) return def
+        return v.toString().ifEmpty { def }
+    }
+
+    private fun int(
+        s: Map<String, Any?>,
+        k: String,
+        def: Int,
+    ) = str(s, k).toDoubleOrNull()?.toInt() ?: def
+
+    private fun bool(
+        s: Map<String, Any?>,
+        k: String,
+        def: Boolean = false,
+    ): Boolean {
+        val v = str(s, k)
+        if (v.isEmpty()) return def
+        return v == "true" || v == "1"
+    }
+
+    /** Resolves a host name in the app process (outside the tunnel); returns "" when it fails. */
+    private fun resolve(host: String): String {
+        if (host.isEmpty()) return ""
+        if (Regex("""^[0-9.]+$""").matches(host) || host.contains(':')) return host
+        return try {
+            InetAddress.getByName(host).hostAddress ?: ""
+        } catch (e: Exception) {
+            Log.w(TAG, "resolve $host failed: ${e.message}")
+            ""
+        }
+    }
+
+    private fun firstDns(opt: JSONObject): String {
+        val arr = opt.optJSONArray("tunDns")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val d = arr.optString(i)
+                if (Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(d)) return "$d:53"
+            }
+        }
+        return "1.1.1.1:53"
+    }
+
+    private fun nikoTunnelConfig(
+        protocol: String,
+        s: Map<String, Any?>,
+        opt: JSONObject,
+    ): String {
+        val host = str(s, "host")
+        val ssh =
+            JSONObject()
+                .put("host", host)
+                .put("addr", resolve(host))
+                .put("port", int(s, "port", 22))
+                .put("user", str(s, "user"))
+                .put("password", str(s, "password"))
+                .put("privateKey", str(s, "privateKey"))
+                .put("udpgw", str(s, "udpgw"))
+        val root =
+            JSONObject()
+                .put("mode", if (protocol == "slowdns") "slowdns" else "ssh")
+                .put("listen", "127.0.0.1:$HELPER_PORT")
+                .put("dns", firstDns(opt))
+                .put("ssh", ssh)
+                .put("payload", str(s, "payload"))
+                .put("ua", str(s, "userAgent"))
+        val proxyHost = str(s, "proxyHost")
+        if (proxyHost.isNotEmpty()) {
+            root.put(
+                "proxy",
+                JSONObject().put("host", proxyHost).put("addr", resolve(proxyHost)).put("port", int(s, "proxyPort", 8080)),
+            )
+        }
+        root.put(
+            "tls",
+            JSONObject()
+                .put("enabled", bool(s, "ssl"))
+                .put("sni", str(s, "sni"))
+                .put("insecure", bool(s, "allowInsecure", true))
+                .put("afterPayload", bool(s, "sslAfterPayload")),
+        )
+        if (protocol == "slowdns") {
+            root.put(
+                "dnstt",
+                JSONObject()
+                    .put("domain", str(s, "nsDomain"))
+                    .put("pubkey", str(s, "pubKey"))
+                    .put("transport", str(s, "dnsTransport", "udp"))
+                    .put("resolver", str(s, "dnsResolver", "8.8.8.8:53")),
+            )
+        }
+        return root.toString()
+    }
+
+    private fun tls(
+        s: Map<String, Any?>,
+        host: String,
+        defaultAlpn: String?,
+        insecureDefault: Boolean,
+    ): JSONObject {
+        val t =
+            JSONObject()
+                .put("enabled", true)
+                .put("server_name", str(s, "sni").ifEmpty { host })
+                .put("insecure", bool(s, "allowInsecure", insecureDefault))
+        val alpn = str(s, "alpn").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        when {
+            alpn.isNotEmpty() -> t.put("alpn", JSONArray(alpn))
+            defaultAlpn != null -> t.put("alpn", JSONArray().put(defaultAlpn))
+        }
+        return t
+    }
+
+    private fun singBoxConfig(
+        protocol: String,
+        s: Map<String, Any?>,
+    ): String {
+        val host = str(s, "host")
+        val ip = resolve(host).ifEmpty { host }
+        val port = int(s, "port", 443)
+        val out = JSONObject().put("tag", "proxy").put("server", ip).put("server_port", port)
+        when (protocol.lowercase()) {
+            "hysteria2", "hy2" -> {
+                out.put("type", "hysteria2").put("password", str(s, "password"))
+                val obfs = str(s, "obfsPassword")
+                if (obfs.isNotEmpty()) out.put("obfs", JSONObject().put("type", str(s, "obfs", "salamander")).put("password", obfs))
+                val hop = str(s, "ports")
+                if (hop.isNotEmpty()) {
+                    out.put("server_ports", JSONArray(hop.split(',').map { it.trim().replace('-', ':') }.filter { it.isNotEmpty() }))
+                }
+                int(s, "upMbps", 0).takeIf { it > 0 }?.let { out.put("up_mbps", it) }
+                int(s, "downMbps", 0).takeIf { it > 0 }?.let { out.put("down_mbps", it) }
+                out.put("tls", tls(s, host, "h3", false))
+            }
+            "tuic" -> {
+                out.put("type", "tuic")
+                    .put("uuid", str(s, "uuid"))
+                    .put("password", str(s, "password"))
+                    .put("congestion_control", str(s, "congestion", "bbr"))
+                    .put("udp_relay_mode", "native")
+                    .put("tls", tls(s, host, "h3", false))
+            }
+            else -> { // udp-custom / hysteria v1
+                out.put("type", "hysteria")
+                    .put("auth_str", str(s, "authStr"))
+                    .put("up_mbps", int(s, "upMbps", 50))
+                    .put("down_mbps", int(s, "downMbps", 100))
+                str(s, "obfs").takeIf { it.isNotEmpty() }?.let { out.put("obfs", it) }
+                out.put("tls", tls(s, host, "hysteria", true))
+            }
+        }
+        return JSONObject()
+            .put("log", JSONObject().put("level", "warn").put("timestamp", false))
+            .put(
+                "dns",
+                JSONObject().put("servers", JSONArray().put(JSONObject().put("type", "udp").put("tag", "dns-direct").put("server", "1.1.1.1"))),
+            )
+            .put(
+                "inbounds",
+                JSONArray().put(
+                    JSONObject().put("type", "socks").put("tag", "socks-in").put("listen", "127.0.0.1").put("listen_port", HELPER_PORT),
+                ),
+            )
+            .put("outbounds", JSONArray().put(out))
+            .put("route", JSONObject().put("final", "proxy").put("default_domain_resolver", "dns-direct"))
+            .toString()
+    }
+}

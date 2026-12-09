@@ -94,8 +94,37 @@ class NikoVpnService : VpnService() {
 
     private fun startVpn() {
         try {
-            // 1. Start Xray-core with the selected profile + user options
-            val xrayConfig = XrayConfigBuilder.build(protocol, settings, SOCKS5_PORT, HTTP_PORT, options)
+            // 1. Protocols Xray cannot speak run in a helper engine (SSH / SlowDNS / Hysteria / TUIC)
+            //    that exposes SOCKS5; Xray chains to it so routing, DNS and hotspot still apply.
+            var xrayProtocol = protocol
+            var xraySettings: Map<String, Any?> = settings
+            var xrayOptions = options
+            if (HelperEngines.kindFor(protocol) != null) {
+                HelperEngines.onExit = { msg ->
+                    Log.e("NikoVPN", "helper exited: $msg")
+                    onError?.invoke(msg)
+                    stopVpn()
+                }
+                HelperEngines.start(this, protocol, settings, options)?.let { throw Exception(it) }
+                xrayProtocol = "socks"
+                xraySettings = mapOf("host" to "127.0.0.1", "port" to HelperEngines.HELPER_PORT)
+                xrayOptions = JSONObject(options.toString())
+                xrayOptions.optJSONObject("fragment")?.put("enabled", false)
+                xrayOptions.optJSONObject("mux")?.put("enabled", false)
+                if (HelperEngines.isSshFamily(protocol)) {
+                    // DNS over TCP: works through SSH even without udpgw.
+                    val dns = xrayOptions.optJSONArray("remoteDns")
+                    if (dns != null) {
+                        for (i in 0 until dns.length()) {
+                            val d = dns.optString(i)
+                            if (Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(d)) dns.put(i, "tcp://$d")
+                        }
+                    }
+                }
+            }
+
+            // 2. Start Xray-core with the selected profile + user options
+            val xrayConfig = XrayConfigBuilder.build(xrayProtocol, xraySettings, SOCKS5_PORT, HTTP_PORT, xrayOptions)
             XrayManager.initEnv(filesDir.absolutePath)
             XrayManager.start(xrayConfig)?.let { throw Exception("Xray-core başlatılamadı: $it") }
 
@@ -203,6 +232,8 @@ class NikoVpnService : VpnService() {
 
     fun stopVpn() {
         try {
+            HelperEngines.onExit = null
+            HelperEngines.stop()
             Tun2SocksManager.stop()
             XrayManager.stop()
             tunInterface?.close()
