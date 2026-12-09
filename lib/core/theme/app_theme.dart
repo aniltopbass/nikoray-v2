@@ -1,79 +1,232 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter/services.dart';
 
-class AppColors {
-  static const Color primary = Color(0xFFFFD600);
-  static const Color primaryDark = Color(0xFFFFC200);
-  static const Color background = Color(0xFF0A0A0A);
-  static const Color surface = Color(0xFF141414);
-  static const Color surfaceVariant = Color(0xFF1E1E1E);
-  static const Color card = Color(0xFF1A1A1A);
-  static const Color border = Color(0xFF2A2A2A);
-  static const Color textPrimary = Color(0xFFFFFFFF);
-  static const Color textSecondary = Color(0xFF9E9E9E);
-  static const Color textHint = Color(0xFF616161);
-  static const Color success = Color(0xFF4CAF50);
-  static const Color error = Color(0xFFEF5350);
-  static const Color warning = Color(0xFFFF9800);
-  static const Color connected = Color(0xFF00E676);
-  static const Color disconnected = Color(0xFFEF5350);
-  static const Color connecting = Color(0xFFFFD600);
-}
+import 'tokens.dart';
 
-class AppTheme {
-  static ThemeData get darkTheme => ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.dark,
-    colorScheme: const ColorScheme.dark(
-      primary: AppColors.primary,
-      onPrimary: Colors.black,
-      secondary: AppColors.primaryDark,
-      surface: AppColors.surface,
-      onSurface: AppColors.textPrimary,
-      error: AppColors.error,
-    ),
-    scaffoldBackgroundColor: AppColors.background,
-    textTheme: GoogleFonts.interTextTheme(ThemeData.dark().textTheme),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: AppColors.background,
-      foregroundColor: AppColors.textPrimary,
-      elevation: 0,
-      centerTitle: false,
-    ),
-    cardTheme: CardThemeData(
-      color: AppColors.card,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border, width: 1),
+export 'tokens.dart';
+
+abstract final class AppTheme {
+  static ThemeData get dark {
+    const scheme = ColorScheme.dark(
+      primary: NkColors.accent,
+      onPrimary: NkColors.onAccent,
+      secondary: NkColors.accent,
+      onSecondary: NkColors.onAccent,
+      surface: NkColors.surface,
+      onSurface: NkColors.text,
+      surfaceContainerHighest: NkColors.surface3,
+      surfaceContainerHigh: NkColors.surface2,
+      surfaceContainer: NkColors.surface,
+      outline: NkColors.border,
+      outlineVariant: NkColors.divider,
+      error: NkColors.danger,
+    );
+
+    final base = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: NkColors.bg,
+      visualDensity: VisualDensity.standard,
+    );
+
+    return base.copyWith(
+      textTheme: base.textTheme.apply(
+        bodyColor: NkColors.text,
+        displayColor: NkColors.text,
       ),
-    ),
-    elevatedButtonTheme: ElevatedButtonThemeData(
-      style: ElevatedButton.styleFrom(
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.black,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        textStyle: GoogleFonts.inter(fontWeight: FontWeight.w700),
+      appBarTheme: AppBarTheme(
+        backgroundColor: NkColors.bg,
+        foregroundColor: NkColors.text,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleSpacing: NkSpace.lg,
+        titleTextStyle: NkText.title,
+        systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor: NkColors.surface,
+        ),
       ),
-    ),
-    inputDecorationTheme: InputDecorationTheme(
-      filled: true,
-      fillColor: AppColors.surfaceVariant,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.border),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: NkColors.surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: NkColors.accentSoft(.16),
+        height: 68,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
+              size: 24,
+              color: s.contains(WidgetState.selected)
+                  ? NkColors.accent
+                  : NkColors.text3,
+            )),
+        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+              fontSize: 12,
+              fontWeight: s.contains(WidgetState.selected)
+                  ? FontWeight.w600
+                  : FontWeight.w500,
+              color: s.contains(WidgetState.selected)
+                  ? NkColors.text
+                  : NkColors.text3,
+            )),
       ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.border),
+      cardTheme: CardThemeData(
+        color: NkColors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NkRadius.lg),
+          side: const BorderSide(color: NkColors.border),
+        ),
       ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: AppColors.primary, width: 2),
+      dividerTheme: const DividerThemeData(
+          color: NkColors.divider, thickness: 1, space: 1),
+      listTileTheme: const ListTileThemeData(
+        iconColor: NkColors.text2,
+        textColor: NkColors.text,
+        contentPadding: EdgeInsets.symmetric(horizontal: NkSpace.lg),
       ),
-      labelStyle: const TextStyle(color: AppColors.textSecondary),
-    ),
-    dividerColor: AppColors.border,
-    iconTheme: const IconThemeData(color: AppColors.textSecondary),
-  );
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? NkColors.onAccent : NkColors.text2),
+        trackColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? NkColors.accent : NkColors.surface3),
+        trackOutlineColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? NkColors.accent : NkColors.border),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? NkColors.accent : Colors.transparent),
+        checkColor: const WidgetStatePropertyAll(NkColors.onAccent),
+        side: const BorderSide(color: NkColors.text3, width: 1.5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith((s) =>
+            s.contains(WidgetState.selected) ? NkColors.accent : NkColors.text3),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: NkColors.surface2,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+            horizontal: NkSpace.lg, vertical: 14),
+        labelStyle: NkText.label,
+        floatingLabelStyle: const TextStyle(color: NkColors.accent),
+        hintStyle: const TextStyle(color: NkColors.text3, fontSize: 14),
+        helperStyle: NkText.caption,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(NkRadius.md),
+          borderSide: const BorderSide(color: NkColors.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(NkRadius.md),
+          borderSide: const BorderSide(color: NkColors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(NkRadius.md),
+          borderSide: const BorderSide(color: NkColors.accent, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(NkRadius.md),
+          borderSide: const BorderSide(color: NkColors.danger),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: NkColors.accent,
+          foregroundColor: NkColors.onAccent,
+          minimumSize: const Size(64, 48),
+          textStyle: NkText.button,
+          shape: const StadiumBorder(),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: NkColors.text,
+          minimumSize: const Size(64, 48),
+          side: const BorderSide(color: NkColors.border),
+          textStyle: NkText.button,
+          shape: const StadiumBorder(),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: NkColors.accent,
+          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: NkColors.accent,
+        foregroundColor: NkColors.onAccent,
+        elevation: 2,
+        shape: StadiumBorder(),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: NkColors.surface,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        dragHandleColor: NkColors.text3,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: NkColors.surface2,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: NkText.heading.copyWith(fontSize: 18),
+        contentTextStyle: NkText.body.copyWith(color: NkColors.text2),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(NkRadius.lg + 4)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: NkColors.surface2,
+        surfaceTintColor: Colors.transparent,
+        textStyle: NkText.body,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NkRadius.md),
+          side: const BorderSide(color: NkColors.border),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: NkColors.surface3,
+        contentTextStyle: NkText.body.copyWith(fontSize: 14),
+        actionTextColor: NkColors.accent,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(NkRadius.md)),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: NkColors.surface2,
+        selectedColor: NkColors.accentSoft(.18),
+        side: const BorderSide(color: NkColors.border),
+        labelStyle: const TextStyle(
+            color: NkColors.text, fontSize: 13, fontWeight: FontWeight.w500),
+        secondaryLabelStyle: const TextStyle(
+            color: NkColors.accent, fontSize: 13, fontWeight: FontWeight.w600),
+        checkmarkColor: NkColors.accent,
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: NkColors.accent,
+        linearTrackColor: NkColors.surface3,
+      ),
+      tabBarTheme: const TabBarThemeData(
+        labelColor: NkColors.text,
+        unselectedLabelColor: NkColors.text3,
+        indicatorColor: NkColors.accent,
+        dividerColor: NkColors.divider,
+      ),
+      pageTransitionsTheme: const PageTransitionsTheme(builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+      }),
+    );
+  }
 }

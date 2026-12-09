@@ -1,102 +1,237 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../core/theme/app_theme.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-class SettingsScreen extends StatefulWidget {
+import '../../core/models/app_settings.dart';
+import '../../core/providers/config_list_provider.dart';
+import '../../core/providers/connection_provider.dart';
+import '../../core/providers/settings_provider.dart';
+import '../../core/providers/subscription_provider.dart';
+import '../../core/services/backup.dart';
+import '../../core/services/vpn_channel.dart';
+import '../../core/theme/app_theme.dart';
+import '../../shared/ui/components.dart';
+
+class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(settingsProvider);
+    final n = ref.read(settingsProvider.notifier);
+    final connected = ref.watch(connectionProvider.select((c) => c.isConnected));
+    void set(AppSettings Function(AppSettings) f) => n.update(f);
 
-class _SettingsScreenState extends State<SettingsScreen> {
-  final Map<String, bool> _values = {
-    'killSwitch': false,
-    'autoReconnect': false,
-    'dnsLeak': false,
-    'webRtc': false,
-    'antiDpi': false,
-    'tlsObfuscation': false,
-    'pinLock': false,
-    'splitTunneling': false,
-    'hotspot': false,
-    'minimal': false,
-    'gameMode': false,
-  };
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      for (final key in _values.keys) {
-        _values[key] = prefs.getBool(key) ?? false;
+    Future<void> number(String title, int current, int lo, int hi, void Function(int) apply) async {
+      final v = await nkPrompt(context,
+          title: title, initial: '$current', keyboard: TextInputType.number, helper: '$lo – $hi');
+      final x = int.tryParse(v ?? '');
+      if (x == null) return;
+      if (x < lo || x > hi) {
+        if (context.mounted) nkToast(context, 'Değer $lo ile $hi arasında olmalı', error: true);
+        return;
       }
-    });
-  }
+      apply(x);
+    }
 
-  Future<void> _set(String key, bool value) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(key, value);
-    setState(() => _values[key] = value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Ayarlar')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.only(bottom: NkSpace.xxl),
         children: [
-          const _Header('BAĞLANTI:'),
-          _switch('killSwitch', 'Kill Switch', 'VPN kesilince internet bağlantısını kes'),
-          _switch('autoReconnect', 'Otomatik Yeniden Bağlan', null),
-          const _Header('GÜVENLİK:'),
-          _switch('dnsLeak', 'DNS Leak Koruması', null),
-          _switch('webRtc', 'WebRTC Koruması', null),
-          _switch('antiDpi', 'Anti-DPI', null),
-          _switch('tlsObfuscation', 'TLS Obfuscation', null),
-          _switch('pinLock', 'PIN Kilidi', null),
-          const _Header('AĞ:'),
-          _switch('splitTunneling', 'Split Tunneling', null),
-          _switch('hotspot', 'Hotspot VPN Paylaşımı', null),
-          const _Header('GÖRÜNÜM:'),
-          _switch('minimal', 'Minimal Mod', null),
-          _switch('gameMode', 'Oyun Modu', null),
-          const _Header('HAKKINDA:'),
-          const ListTile(title: Text('Uygulama Sürümü'), trailing: Text('1.0.0')),
-          const ListTile(title: Text('Geliştirici'), trailing: Text('Nikoray Team')),
+          if (connected)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, 0),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.xs, NkSpace.sm),
+                decoration: BoxDecoration(
+                  color: NkColors.accentSoft(.08),
+                  borderRadius: BorderRadius.circular(NkRadius.md),
+                  border: Border.all(color: NkColors.accent.withValues(alpha: .3)),
+                ),
+                child: Row(children: [
+                  const Icon(Icons.info_outline_rounded, size: 18, color: NkColors.accent),
+                  const SizedBox(width: NkSpace.sm),
+                  Expanded(child: Text('Değişiklikler yeniden bağlanınca uygulanır.', style: NkText.caption)),
+                  TextButton(
+                    onPressed: () => ref.read(connectionProvider.notifier).reconnect(),
+                    child: const Text('Yeniden bağlan'),
+                  ),
+                ]),
+              ),
+            ),
+          NkSection(title: 'Bağlantı', children: [
+            NkSwitchTile(
+              icon: Icons.autorenew_rounded,
+              title: 'Otomatik yeniden bağlan',
+              subtitle: 'Bağlantı düşerse 3 kez yeniden dener',
+              value: s.autoReconnect,
+              onChanged: (v) => set((x) => x.copyWith(autoReconnect: v)),
+            ),
+            NkTile(
+              icon: Icons.shield_outlined,
+              title: 'Kill switch',
+              subtitle: 'Sistemde “Her zaman açık VPN” ve “VPN olmadan bağlantıları engelle”',
+              onTap: VpnChannel.openVpnSettings,
+            ),
+            NkValueTile(
+              icon: Icons.timer_outlined,
+              title: 'Gecikme testi adresi',
+              value: Uri.tryParse(s.testUrl)?.host ?? s.testUrl,
+              onTap: () async {
+                final v = await nkPrompt(context, title: 'Gecikme testi adresi', initial: s.testUrl);
+                if (v != null && v.startsWith('http')) set((x) => x.copyWith(testUrl: v));
+              },
+            ),
+          ]),
+          NkSection(title: 'Yönlendirme', children: [
+            NkValueTile(
+              icon: Icons.apps_rounded,
+              title: 'Uygulama filtresi',
+              value: s.appMode == 'all' ? 'Tümü' : '${s.appModeLabel} (${s.apps.length})',
+              onTap: () => context.push('/settings/apps'),
+            ),
+            NkValueTile(
+              icon: Icons.alt_route_rounded,
+              title: 'Alan adı kuralları',
+              value: '${s.directDomains.length + s.proxyDomains.length + s.blockDomains.length} kural',
+              onTap: () => context.push('/settings/rules'),
+            ),
+            NkSwitchTile(
+              icon: Icons.lan_outlined,
+              title: 'Yerel ağı atla',
+              subtitle: '192.168.x.x, 10.x.x.x gibi adresler doğrudan gider',
+              value: s.bypassLan,
+              onChanged: (v) => set((x) => x.copyWith(bypassLan: v)),
+            ),
+          ]),
+          NkSection(title: 'DNS', children: [
+            NkValueTile(
+              icon: Icons.dns_outlined,
+              title: 'DNS sunucuları',
+              value: s.remoteDns,
+              onTap: () => context.push('/settings/dns'),
+            ),
+            NkSwitchTile(
+              icon: Icons.manage_search_rounded,
+              title: 'Alan adı algılama (sniffing)',
+              subtitle: 'Kuralların IP yerine alan adıyla eşleşmesini sağlar',
+              value: s.sniffing,
+              onChanged: (v) => set((x) => x.copyWith(sniffing: v)),
+            ),
+          ]),
+          NkSection(title: 'Gelişmiş', children: [
+            NkValueTile(
+              icon: Icons.call_split_rounded,
+              title: 'TLS fragment',
+              value: s.fragment ? 'Açık' : 'Kapalı',
+              subtitle: 'DPI atlatma: TLS el sıkışmasını parçalara böler',
+              onTap: () => context.push('/settings/fragment'),
+            ),
+            NkSwitchTile(
+              icon: Icons.merge_type_rounded,
+              title: 'Mux (çoğullama)',
+              subtitle: 'Bağlantıları tek tünelde birleştirir; Vision akışında devre dışı',
+              value: s.mux,
+              onChanged: (v) => set((x) => x.copyWith(mux: v)),
+            ),
+            if (s.mux)
+              NkValueTile(
+                title: 'Mux eşzamanlılığı',
+                value: '${s.muxConcurrency}',
+                onTap: () => number('Mux eşzamanlılığı', s.muxConcurrency, 1, 1024,
+                    (v) => set((x) => x.copyWith(muxConcurrency: v))),
+              ),
+            NkSwitchTile(
+              icon: Icons.public_rounded,
+              title: 'IPv6',
+              subtitle: 'Sunucu IPv6 destekliyorsa açın',
+              value: s.ipv6,
+              onChanged: (v) => set((x) => x.copyWith(ipv6: v)),
+            ),
+            NkValueTile(
+              icon: Icons.straighten_rounded,
+              title: 'MTU',
+              value: '${s.mtu}',
+              onTap: () => number('MTU', s.mtu, 1280, 9000, (v) => set((x) => x.copyWith(mtu: v))),
+            ),
+            NkValueTile(
+              icon: Icons.bug_report_outlined,
+              title: 'Motor günlük seviyesi',
+              value: s.logLevel,
+              onTap: () async {
+                final v = await nkSheet<String>(context, builder: (ctx) {
+                  return SafeArea(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final l in const ['none', 'error', 'warning', 'info', 'debug'])
+                        ListTile(
+                          title: Text(l),
+                          trailing: l == s.logLevel ? const Icon(Icons.check_rounded, color: NkColors.accent) : null,
+                          onTap: () => Navigator.pop(ctx, l),
+                        ),
+                      const SizedBox(height: NkSpace.md),
+                    ]),
+                  );
+                });
+                if (v != null) set((x) => x.copyWith(logLevel: v));
+              },
+            ),
+          ]),
+          NkSection(title: 'Veri', children: [
+            NkTile(
+              icon: Icons.save_alt_rounded,
+              title: 'Yedekle',
+              subtitle: 'Profiller, abonelikler ve ayarlar tek dosyada',
+              onTap: () => Backup.share(ref),
+            ),
+            NkTile(
+              icon: Icons.settings_backup_restore_rounded,
+              title: 'Yedekten geri yükle',
+              onTap: () async {
+                try {
+                  final r = await Backup.pickAndRestore(ref);
+                  if (r != null && context.mounted) nkToast(context, '${r.$1} profil, ${r.$2} abonelik geri yüklendi');
+                } catch (e) {
+                  if (context.mounted) nkToast(context, '$e'.replaceFirst('FormatException: ', ''), error: true);
+                }
+              },
+            ),
+            NkTile(
+              icon: Icons.restart_alt_rounded,
+              title: 'Ayarları varsayılana döndür',
+              onTap: () async {
+                final ok = await nkConfirm(context,
+                    title: 'Ayarlar sıfırlansın mı?',
+                    message: 'Profiller ve abonelikler korunur; yalnızca ayarlar varsayılana döner.',
+                    confirm: 'Sıfırla');
+                if (ok) n.replace(const AppSettings());
+              },
+            ),
+            NkTile(
+              icon: Icons.delete_forever_outlined,
+              title: 'Tüm profilleri sil',
+              danger: true,
+              onTap: () async {
+                final ok = await nkConfirm(context,
+                    title: 'Tüm profiller silinsin mi?',
+                    message: 'Bütün profiller ve abonelikler kalıcı olarak silinir. Önce yedek almanız önerilir.',
+                    confirm: 'Hepsini sil',
+                    destructive: true);
+                if (!ok) return;
+                ref.read(configListProvider.notifier).replaceAll(const []);
+                ref.read(subscriptionProvider.notifier).replaceAll(const []);
+                ref.read(selectedIdProvider.notifier).select(null);
+              },
+            ),
+          ]),
+          NkSection(children: [
+            NkTile(
+              icon: Icons.info_outline_rounded,
+              title: 'Hakkında',
+              onTap: () => context.push('/about'),
+            ),
+          ]),
         ],
-      ),
-    );
-  }
-
-  Widget _switch(String key, String title, String? subtitle) {
-    return SwitchListTile(
-      title: Text(title),
-      subtitle: subtitle == null ? null : Text(subtitle),
-      value: _values[key] ?? false,
-      onChanged: (value) => _set(key, value),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  final String text;
-
-  const _Header(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
-      child: Text(
-        text,
-        style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.w900, letterSpacing: 0),
       ),
     );
   }

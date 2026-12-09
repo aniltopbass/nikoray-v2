@@ -1,37 +1,101 @@
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../features/dashboard/dashboard_screen.dart';
-import '../../features/protocols/protocols_screen.dart';
-import '../../features/payload/payload_screen.dart';
-import '../../features/dns/dns_screen.dart';
-import '../../features/config/config_screen.dart';
-import '../../features/logs/logs_screen.dart';
-import '../../features/settings/settings_screen.dart';
-import '../../features/tools/tools_screen.dart';
+
 import '../../features/about/about_screen.dart';
-import '../../features/proxified/proxified_screen.dart';
-import '../../features/response_checker/response_checker_screen.dart';
-import '../../features/ip_hunter/ip_hunter_screen.dart';
-import '../../shared/widgets/main_shell.dart';
+import '../../features/home/home_screen.dart';
+import '../../features/logs/logs_screen.dart';
+import '../../features/profiles/profile_editor_screen.dart';
+import '../../features/profiles/profiles_screen.dart';
+import '../../features/profiles/subscriptions_screen.dart';
+import '../../features/settings/settings_detail_screens.dart';
+import '../../features/settings/settings_screen.dart';
+import '../../features/tools/diagnostic_tools.dart';
+import '../../features/tools/network_tools.dart';
+import '../../features/tools/tools_screen.dart';
+import '../theme/app_theme.dart';
+
+final _rootKey = GlobalKey<NavigatorState>();
 
 final appRouter = GoRouter(
+  navigatorKey: _rootKey,
   initialLocation: '/',
   routes: [
-    ShellRoute(
-      builder: (context, state, child) => MainShell(child: child),
-      routes: [
-        GoRoute(path: '/',                builder: (c, s) => const DashboardScreen()),
-        GoRoute(path: '/config',          builder: (c, s) => const ConfigScreen()),
-        GoRoute(path: '/tools',           builder: (c, s) => const ToolsScreen()),
-        GoRoute(path: '/settings',        builder: (c, s) => const SettingsScreen()),
-        GoRoute(path: '/protocols',       builder: (c, s) => const ProtocolsScreen()),
-        GoRoute(path: '/payload',         builder: (c, s) => const PayloadScreen()),
-        GoRoute(path: '/dns',             builder: (c, s) => const DnsScreen()),
-        GoRoute(path: '/logs',            builder: (c, s) => const LogsScreen()),
-        GoRoute(path: '/about',           builder: (c, s) => const AboutScreen()),
-        GoRoute(path: '/proxified',       builder: (c, s) => const ProxifiedScreen()),
-        GoRoute(path: '/checker',         builder: (c, s) => const ResponseCheckerScreen()),
-        GoRoute(path: '/iphunter',        builder: (c, s) => const IpHunterScreen()),
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, shell) => _MainShell(shell: shell),
+      branches: [
+        StatefulShellBranch(routes: [
+          GoRoute(
+            path: '/',
+            builder: (c, s) => HomeScreen(demoConnect: s.uri.queryParameters['demo'] == 'connected'),
+          ),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(
+            path: '/profiles',
+            builder: (c, s) => ProfilesScreen(demoSheet: s.uri.queryParameters['sheet']),
+          ),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/tools', builder: (c, s) => const ToolsScreen()),
+        ]),
+        StatefulShellBranch(routes: [
+          GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
+        ]),
       ],
     ),
+    GoRoute(path: '/logs', builder: (c, s) => const LogsScreen()),
+    GoRoute(path: '/about', builder: (c, s) => const AboutScreen()),
+    GoRoute(path: '/subscriptions', builder: (c, s) => const SubscriptionsScreen()),
+    GoRoute(
+      path: '/profile/new',
+      builder: (c, s) => ProfileEditorScreen(protocol: s.uri.queryParameters['protocol'] ?? 'vless'),
+    ),
+    GoRoute(
+      path: '/profile/:id',
+      builder: (c, s) => ProfileEditorScreen(configId: s.pathParameters['id']),
+    ),
+    GoRoute(path: '/tools/host-checker', builder: (c, s) => const HostCheckerScreen()),
+    GoRoute(path: '/tools/tcp-ping', builder: (c, s) => const TcpPingScreen()),
+    GoRoute(path: '/tools/dns', builder: (c, s) => const DnsLookupScreen()),
+    GoRoute(path: '/tools/ip-info', builder: (c, s) => const IpInfoScreen()),
+    GoRoute(path: '/tools/speed', builder: (c, s) => const SpeedTestScreen()),
+    GoRoute(path: '/tools/payload', builder: (c, s) => const PayloadGeneratorScreen()),
+    GoRoute(path: '/tools/ip-hunter', builder: (c, s) => const IpHunterScreen()),
+    GoRoute(path: '/tools/hotspot', builder: (c, s) => const HotspotScreen()),
+    GoRoute(path: '/tools/hwid', builder: (c, s) => const HwidScreen()),
+    GoRoute(path: '/settings/apps', builder: (c, s) => const AppFilterScreen()),
+    GoRoute(path: '/settings/rules', builder: (c, s) => const RoutingRulesScreen()),
+    GoRoute(path: '/settings/dns', builder: (c, s) => const DnsSettingsScreen()),
+    GoRoute(path: '/settings/fragment', builder: (c, s) => const FragmentSettingsScreen()),
   ],
 );
+
+class _MainShell extends StatelessWidget {
+  const _MainShell({required this.shell});
+  final StatefulNavigationShell shell;
+
+  static const _tabs = [
+    (Icons.power_settings_new_rounded, Icons.power_settings_new_rounded, 'Bağlan'),
+    (Icons.dns_outlined, Icons.dns_rounded, 'Profiller'),
+    (Icons.handyman_outlined, Icons.handyman_rounded, 'Araçlar'),
+    (Icons.tune_outlined, Icons.tune_rounded, 'Ayarlar'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: shell,
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(border: Border(top: BorderSide(color: NkColors.divider))),
+        child: NavigationBar(
+          selectedIndex: shell.currentIndex,
+          onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+          destinations: [
+            for (final t in _tabs)
+              NavigationDestination(icon: Icon(t.$1), selectedIcon: Icon(t.$2), label: t.$3),
+          ],
+        ),
+      ),
+    );
+  }
+}

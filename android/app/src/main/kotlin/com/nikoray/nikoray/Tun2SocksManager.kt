@@ -24,9 +24,10 @@ object Tun2SocksManager {
         tunFd: Int,
         socksPort: Int,
         cacheDir: File,
+        mtu: Int = 1500,
     ): Boolean {
         if (running) stop()
-        val configFile = writeConfig(socksPort, cacheDir)
+        val configFile = writeConfig(socksPort, cacheDir, mtu)
 
         if (!libLoaded) {
             Log.w(TAG, "tun2socks stub mode — no packet forwarding")
@@ -81,12 +82,13 @@ object Tun2SocksManager {
     private fun writeConfig(
         socksPort: Int,
         cacheDir: File,
+        mtu: Int,
     ): File {
         val yaml =
             """
 tunnel:
   name: tun0
-  mtu: 8500
+  mtu: $mtu
   multi-queue: false
 socks5:
   port: $socksPort

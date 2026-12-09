@@ -1,5 +1,23 @@
-# name|route
-01-home|/
-02-config|/config
-03-tools|/tools
-04-settings|/settings
+# name|route   (screenshot build uses sample data, see lib/core/demo.dart)
+01-baglan|/
+02-baglan-bagli|/?demo=connected
+03-profiller|/profiles
+04-profil-ekle|/profiles?sheet=add
+05-protokol-sec|/profiles?sheet=protocol
+06-qr-paylas|/profiles?sheet=share
+07-profil-duzenle|/profile/d2
+08-yeni-vless|/profile/new?protocol=vless
+09-abonelikler|/subscriptions
+10-araclar|/tools
+11-host-denetleyici|/tools/host-checker
+12-ip-bilgisi|/tools/ip-info
+13-hiz-testi|/tools/speed
+14-payload|/tools/payload
+15-ip-avcisi|/tools/ip-hunter
+16-hotspot|/tools/hotspot
+17-ayarlar|/settings
+18-uygulama-filtresi|/settings/apps
+19-kurallar|/settings/rules
+20-dns|/settings/dns
+21-fragment|/settings/fragment
+22-hakkinda|/about

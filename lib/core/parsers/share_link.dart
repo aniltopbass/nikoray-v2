@@ -1,0 +1,473 @@
+import 'dart:convert';
+
+import 'package:uuid/uuid.dart';
+
+import '../models/vpn_config.dart';
+
+const _uuid = Uuid();
+
+/// Result of parsing free text (clipboard, file, subscription body).
+class ParseResult {
+  ParseResult(this.configs, this.skipped);
+  final List<VpnConfig> configs;
+
+  /// Lines that looked like links but could not be parsed.
+  final int skipped;
+}
+
+abstract final class ShareLink {
+  static const schemes = [
+    'vmess://', 'vless://', 'trojan://', 'ss://', 'socks://', 'socks5://',
+    'wireguard://', 'wg://', 'hysteria2://', 'hy2://', 'tuic://',
+  ];
+
+  static bool looksLikeLink(String s) {
+    final t = s.trim().toLowerCase();
+    return schemes.any(t.startsWith);
+  }
+
+  /// Parses many links separated by whitespace/newlines. Also accepts a
+  /// base64-encoded block (the usual subscription body format).
+  static ParseResult parseMany(String text, {String group = kLocalGroup}) {
+    var body = text.trim();
+    if (!body.contains('://')) {
+      final decoded = tryDecodeB64(body);
+      if (decoded != null && decoded.contains('://')) body = decoded;
+    }
+    final out = <VpnConfig>[];
+    var skipped = 0;
+    for (final raw in body.split(RegExp(r'[\r\n\s]+'))) {
+      final line = raw.trim();
+      if (line.isEmpty || !looksLikeLink(line)) continue;
+      final c = parse(line, group: group);
+      if (c == null) {
+        skipped++;
+      } else {
+        out.add(c);
+      }
+    }
+    return ParseResult(out, skipped);
+  }
+
+  static VpnConfig? parse(String link, {String group = kLocalGroup}) {
+    try {
+      final l = link.trim();
+      final lower = l.toLowerCase();
+      if (lower.startsWith('vmess://')) return _vmess(l, group);
+      if (lower.startsWith('vless://')) return _uriBased(l, 'vless', group);
+      if (lower.startsWith('trojan://')) return _uriBased(l, 'trojan', group);
+      if (lower.startsWith('ss://')) return _ss(l, group);
+      if (lower.startsWith('socks://') || lower.startsWith('socks5://')) return _socks(l, group);
+      if (lower.startsWith('wireguard://') || lower.startsWith('wg://')) return _wireguard(l, group);
+      if (lower.startsWith('hysteria2://') || lower.startsWith('hy2://')) return _hysteria2(l, group);
+      if (lower.startsWith('tuic://')) return _tuic(l, group);
+    } catch (_) {
+      // fall through
+    }
+    return null;
+  }
+
+  // ── decoders ──────────────────────────────────────────────────────────────
+
+  static String? tryDecodeB64(String input) {
+    try {
+      var s = input.replaceAll(RegExp(r'\s'), '').replaceAll('-', '+').replaceAll('_', '/');
+      if (s.isEmpty) return null;
+      final pad = s.length % 4;
+      if (pad == 1) return null;
+      if (pad > 0) s += '=' * (4 - pad);
+      return utf8.decode(base64.decode(s), allowMalformed: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _b64url(String s) => base64Url.encode(utf8.encode(s)).replaceAll('=', '');
+  static String _b64(String s) => base64.encode(utf8.encode(s));
+
+  static String _name(Uri u, String fallback) {
+    final f = u.fragment;
+    if (f.isEmpty) return fallback;
+    try {
+      return Uri.decodeComponent(f);
+    } catch (_) {
+      return f;
+    }
+  }
+
+  static VpnConfig _make({
+    required String protocol,
+    required String name,
+    required String host,
+    required int port,
+    required Map<String, dynamic> settings,
+    required String group,
+  }) {
+    if (host.isEmpty || port <= 0 || port > 65535) {
+      throw const FormatException('bad host/port');
+    }
+    return VpnConfig(
+      id: _uuid.v4(),
+      name: name.trim().isEmpty ? '$host:$port' : name.trim(),
+      host: host,
+      port: port,
+      protocol: protocol,
+      settings: settings,
+      group: group,
+      createdAt: DateTime.now(),
+    );
+  }
+
+  static Map<String, dynamic> _stream(Map<String, String> q, {String defaultSecurity = 'none'}) {
+    final network = (q['type'] ?? q['net'] ?? 'tcp').toLowerCase();
+    final security = (q['security'] ?? defaultSecurity).toLowerCase();
+    final insecure = q['allowInsecure'] ?? q['insecure'] ?? '0';
+    return {
+      'network': network == 'http' ? 'h2' : (network == 'splithttp' ? 'xhttp' : network),
+      'headerType': q['headerType'] ?? 'none',
+      'path': q['path'] ?? (network == 'grpc' ? '' : '/'),
+      'reqHost': q['host'] ?? '',
+      'serviceName': q['serviceName'] ?? '',
+      'mode': q['mode'] ?? '',
+      'seed': q['seed'] ?? '',
+      'tls': security == 'xtls' ? 'tls' : security,
+      'sni': q['sni'] ?? q['peer'] ?? '',
+      'alpn': q['alpn'] ?? '',
+      'fp': q['fp'] ?? '',
+      'allowInsecure': insecure == '1' || insecure == 'true',
+      'publicKey': q['pbk'] ?? '',
+      'shortId': q['sid'] ?? '',
+      'spiderX': q['spx'] ?? '',
+    };
+  }
+
+  // ── protocols ─────────────────────────────────────────────────────────────
+
+  static VpnConfig _vmess(String link, String group) {
+    final payload = link.substring('vmess://'.length).split('#').first;
+    final decoded = tryDecodeB64(payload);
+    if (decoded == null) throw const FormatException('vmess b64');
+    final m = Map<String, dynamic>.from(jsonDecode(decoded) as Map);
+    String s(String k, [String d = '']) => (m[k] ?? d).toString();
+    final net = s('net', 'tcp');
+    final q = <String, String>{
+      'type': net,
+      'headerType': s('type', 'none'),
+      'path': net == 'grpc' ? '' : s('path', '/'),
+      'serviceName': net == 'grpc' ? s('path') : '',
+      'mode': net == 'grpc' && s('type') == 'multi' ? 'multi' : '',
+      'host': s('host'),
+      'security': s('tls').isEmpty ? 'none' : s('tls'),
+      'sni': s('sni'),
+      'alpn': s('alpn'),
+      'fp': s('fp'),
+      'allowInsecure': s('allowInsecure', '0'),
+    };
+    if (net == 'grpc') q['headerType'] = 'none';
+    final settings = {
+      'uuid': s('id'),
+      'aid': int.tryParse(s('aid', '0')) ?? 0,
+      'cipher': s('scy', 'auto').isEmpty ? 'auto' : s('scy', 'auto'),
+      ..._stream(q),
+    };
+    return _make(
+      protocol: 'vmess',
+      name: s('ps'),
+      host: s('add'),
+      port: int.tryParse(s('port')) ?? 0,
+      settings: settings,
+      group: group,
+    );
+  }
+
+  static VpnConfig _uriBased(String link, String protocol, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    final cred = Uri.decodeComponent(u.userInfo);
+    final settings = <String, dynamic>{
+      ..._stream(q, defaultSecurity: protocol == 'trojan' ? 'tls' : 'none'),
+      if (protocol == 'vless') ...{'uuid': cred, 'flow': q['flow'] ?? ''},
+      if (protocol == 'trojan') 'password': cred,
+    };
+    return _make(
+      protocol: protocol,
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 443,
+      settings: settings,
+      group: group,
+    );
+  }
+
+  static VpnConfig _ss(String link, String group) {
+    var rest = link.substring('ss://'.length);
+    var name = '';
+    final hash = rest.indexOf('#');
+    if (hash >= 0) {
+      name = Uri.decodeComponent(rest.substring(hash + 1));
+      rest = rest.substring(0, hash);
+    }
+    rest = rest.split('?').first.replaceAll(RegExp(r'/$'), '');
+    String method, password, host;
+    int port;
+    if (rest.contains('@')) {
+      final at = rest.lastIndexOf('@');
+      final user = rest.substring(0, at);
+      final server = rest.substring(at + 1);
+      final decoded = user.contains(':') ? Uri.decodeComponent(user) : tryDecodeB64(user);
+      if (decoded == null || !decoded.contains(':')) throw const FormatException('ss user');
+      final i = decoded.indexOf(':');
+      method = decoded.substring(0, i);
+      password = decoded.substring(i + 1);
+      final hp = Uri.parse('ss://x@$server');
+      host = hp.host;
+      port = hp.port;
+    } else {
+      final decoded = tryDecodeB64(rest);
+      if (decoded == null) throw const FormatException('ss legacy');
+      final at = decoded.lastIndexOf('@');
+      final mp = decoded.substring(0, at);
+      final hp = Uri.parse('ss://x@${decoded.substring(at + 1)}');
+      final i = mp.indexOf(':');
+      method = mp.substring(0, i);
+      password = mp.substring(i + 1);
+      host = hp.host;
+      port = hp.port;
+    }
+    return _make(
+      protocol: 'shadowsocks',
+      name: name,
+      host: host,
+      port: port,
+      settings: {'method': method.toLowerCase(), 'password': password},
+      group: group,
+    );
+  }
+
+  static VpnConfig _socks(String link, String group) {
+    final u = Uri.parse(link.replaceFirst(RegExp(r'^socks5://', caseSensitive: false), 'socks://'));
+    var user = '';
+    var pass = '';
+    if (u.userInfo.isNotEmpty) {
+      final info = u.userInfo.contains(':')
+          ? Uri.decodeComponent(u.userInfo)
+          : (tryDecodeB64(Uri.decodeComponent(u.userInfo)) ?? '');
+      final i = info.indexOf(':');
+      if (i >= 0) {
+        user = info.substring(0, i);
+        pass = info.substring(i + 1);
+      } else {
+        user = info;
+      }
+    }
+    return _make(
+      protocol: 'socks',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 1080,
+      settings: {'user': user, 'password': pass},
+      group: group,
+    );
+  }
+
+  static VpnConfig _wireguard(String link, String group) {
+    final u = Uri.parse(link.replaceFirst(RegExp(r'^wg://', caseSensitive: false), 'wireguard://'));
+    final q = u.queryParameters;
+    return _make(
+      protocol: 'wireguard',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 51820,
+      settings: {
+        'secretKey': Uri.decodeComponent(u.userInfo),
+        'publicKey': q['publickey'] ?? q['publicKey'] ?? '',
+        'preSharedKey': q['presharedkey'] ?? q['preSharedKey'] ?? '',
+        'address': q['address'] ?? q['ip'] ?? '172.16.0.2/32',
+        'reserved': q['reserved'] ?? '',
+        'mtu': int.tryParse(q['mtu'] ?? '') ?? 1420,
+      },
+      group: group,
+    );
+  }
+
+  static VpnConfig _hysteria2(String link, String group) {
+    final u = Uri.parse(link.replaceFirst(RegExp(r'^hy2://', caseSensitive: false), 'hysteria2://'));
+    final q = u.queryParameters;
+    return _make(
+      protocol: 'hysteria2',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 443,
+      settings: {
+        'password': Uri.decodeComponent(u.userInfo),
+        'sni': q['sni'] ?? '',
+        'obfs': q['obfs'] ?? '',
+        'obfsPassword': q['obfs-password'] ?? '',
+        'allowInsecure': (q['insecure'] ?? '0') == '1',
+        'tls': 'tls',
+      },
+      group: group,
+    );
+  }
+
+  static VpnConfig _tuic(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    final info = Uri.decodeComponent(u.userInfo);
+    final i = info.indexOf(':');
+    return _make(
+      protocol: 'tuic',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 443,
+      settings: {
+        'uuid': i >= 0 ? info.substring(0, i) : info,
+        'password': i >= 0 ? info.substring(i + 1) : '',
+        'sni': q['sni'] ?? '',
+        'alpn': q['alpn'] ?? '',
+        'congestion': q['congestion_control'] ?? 'bbr',
+        'tls': 'tls',
+      },
+      group: group,
+    );
+  }
+
+  // ── encoder ───────────────────────────────────────────────────────────────
+
+  /// Returns a standard share link, or null when the protocol has no format.
+  static String? toLink(VpnConfig c) {
+    final s = c.settings;
+    String v(String k, [String d = '']) => (s[k] ?? d).toString();
+    final name = Uri.encodeComponent(c.name);
+    final hostPart = c.host.contains(':') ? '[${c.host}]' : c.host;
+
+    Map<String, String> streamQuery() {
+      final q = <String, String>{
+        'type': c.network,
+        'security': c.security,
+      };
+      void put(String k, String val) {
+        if (val.isNotEmpty) q[k] = val;
+      }
+      final hdr = v('headerType', 'none');
+      if (hdr != 'none') put('headerType', hdr);
+      if (c.network == 'grpc') {
+        put('serviceName', v('serviceName'));
+        put('mode', v('mode'));
+      } else {
+        put('path', v('path', v('wsPath')));
+        put('host', v('reqHost', v('wsHost')));
+        if (c.network == 'xhttp') put('mode', v('mode'));
+      }
+      if (c.security != 'none') {
+        put('sni', v('sni'));
+        put('fp', v('fp'));
+        put('alpn', v('alpn'));
+        if (s['allowInsecure'] == true) q['allowInsecure'] = '1';
+      }
+      if (c.security == 'reality') {
+        put('pbk', v('publicKey'));
+        put('sid', v('shortId'));
+        put('spx', v('spiderX'));
+      }
+      return q;
+    }
+
+    String query(Map<String, String> q) =>
+        q.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
+
+    switch (c.protocol) {
+      case 'vmess':
+        final net = c.network;
+        final j = {
+          'v': '2',
+          'ps': c.name,
+          'add': c.host,
+          'port': '${c.port}',
+          'id': v('uuid'),
+          'aid': v('aid', '0'),
+          'scy': v('cipher', 'auto'),
+          'net': net,
+          'type': net == 'grpc' ? (v('mode') == 'multi' ? 'multi' : 'gun') : v('headerType', 'none'),
+          'host': v('reqHost', v('wsHost')),
+          'path': net == 'grpc' ? v('serviceName') : v('path', v('wsPath', '/')),
+          'tls': c.security == 'none' ? '' : c.security,
+          'sni': v('sni'),
+          'alpn': v('alpn'),
+          'fp': v('fp'),
+        };
+        return 'vmess://${_b64(jsonEncode(j))}';
+      case 'vless':
+        final q = streamQuery()..['encryption'] = 'none';
+        if (v('flow').isNotEmpty) q['flow'] = v('flow');
+        return 'vless://${v('uuid')}@$hostPart:${c.port}?${query(q)}#$name';
+      case 'trojan':
+        return 'trojan://${Uri.encodeComponent(v('password'))}@$hostPart:${c.port}?${query(streamQuery())}#$name';
+      case 'shadowsocks':
+        return 'ss://${_b64url('${v('method')}:${v('password')}')}@$hostPart:${c.port}#$name';
+      case 'socks':
+        final auth = v('user').isEmpty ? '' : '${_b64url('${v('user')}:${v('password')}')}@';
+        return 'socks://$auth$hostPart:${c.port}#$name';
+      case 'wireguard':
+        final q = <String, String>{
+          'publickey': v('publicKey'),
+          'address': v('address'),
+          if (v('reserved').isNotEmpty) 'reserved': v('reserved'),
+          if (v('preSharedKey').isNotEmpty) 'presharedkey': v('preSharedKey'),
+          'mtu': v('mtu', '1420'),
+        };
+        return 'wireguard://${Uri.encodeComponent(v('secretKey'))}@$hostPart:${c.port}?${query(q)}#$name';
+      case 'hysteria2':
+        final q = <String, String>{
+          if (v('sni').isNotEmpty) 'sni': v('sni'),
+          if (v('obfs').isNotEmpty) 'obfs': v('obfs'),
+          if (v('obfsPassword').isNotEmpty) 'obfs-password': v('obfsPassword'),
+          if (s['allowInsecure'] == true) 'insecure': '1',
+        };
+        return 'hysteria2://${Uri.encodeComponent(v('password'))}@$hostPart:${c.port}?${query(q)}#$name';
+    }
+    return null;
+  }
+}
+
+/// `subscription-userinfo` header sent by 3x-ui / Marzban / most panels.
+class SubUsage {
+  const SubUsage({this.upload = 0, this.download = 0, this.total = 0, this.expire});
+  final int upload;
+  final int download;
+  final int total;
+  final DateTime? expire;
+
+  int get used => upload + download;
+  double? get ratio => total > 0 ? (used / total).clamp(0, 1).toDouble() : null;
+
+  static SubUsage? parse(String? header) {
+    if (header == null || header.trim().isEmpty) return null;
+    final m = <String, int>{};
+    for (final part in header.split(';')) {
+      final kv = part.split('=');
+      if (kv.length == 2) m[kv[0].trim()] = int.tryParse(kv[1].trim()) ?? 0;
+    }
+    final exp = m['expire'] ?? 0;
+    return SubUsage(
+      upload: m['upload'] ?? 0,
+      download: m['download'] ?? 0,
+      total: m['total'] ?? 0,
+      expire: exp > 0 ? DateTime.fromMillisecondsSinceEpoch(exp * 1000) : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'upload': upload,
+        'download': download,
+        'total': total,
+        'expire': expire?.millisecondsSinceEpoch,
+      };
+
+  factory SubUsage.fromJson(Map<String, dynamic> j) => SubUsage(
+        upload: (j['upload'] as num?)?.toInt() ?? 0,
+        download: (j['download'] as num?)?.toInt() ?? 0,
+        total: (j['total'] as num?)?.toInt() ?? 0,
+        expire: j['expire'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['expire'] as num).toInt()),
+      );
+}

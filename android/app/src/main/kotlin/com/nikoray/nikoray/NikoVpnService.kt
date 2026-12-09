@@ -5,21 +5,26 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
 
 class NikoVpnService : VpnService() {
     companion object {
         const val ACTION_START = "com.nikoray.nikoray.START_VPN"
         const val ACTION_STOP = "com.nikoray.nikoray.STOP_VPN"
         const val EXTRA_CONFIG = "vpn_config"
+        const val EXTRA_OPTIONS = "vpn_options"
         const val NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "nikoray_vpn"
-        const val SOCKS5_PORT = 10808 // Local SOCKS5 port Xray listens on
+        const val SOCKS5_PORT = 10808 // Local SOCKS5 port Xray listens on (tun2socks → Xray)
+        const val HTTP_PORT = 10809 // Local HTTP proxy (URL test, speed test, "via tunnel" tools)
 
         var instance: NikoVpnService? = null
             private set
@@ -33,7 +38,9 @@ class NikoVpnService : VpnService() {
     private var tunInterface: ParcelFileDescriptor? = null
     private var configJson: String = ""
     private var protocol: String = "direct"
-    private var settings: Map<String, Any> = emptyMap()
+    private var settings: Map<String, Any?> = emptyMap()
+    private var options: JSONObject = JSONObject()
+    private var profileName: String = ""
 
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -41,8 +48,6 @@ class NikoVpnService : VpnService() {
         super.onCreate()
         instance = this
         createNotificationChannel()
-        // Wire VpnService.protect() to XrayManager so outbound sockets bypass the tunnel
-        XrayManager.protectFd = { fd -> protect(fd) }
         Log.i("NikoVPN", "Service created")
     }
 
@@ -60,6 +65,12 @@ class NikoVpnService : VpnService() {
             ACTION_START -> {
                 val rawConfig = intent.getStringExtra(EXTRA_CONFIG) ?: ""
                 parseConfig(rawConfig)
+                options =
+                    try {
+                        JSONObject(intent.getStringExtra(EXTRA_OPTIONS) ?: "{}")
+                    } catch (_: Exception) {
+                        JSONObject()
+                    }
                 startForeground(NOTIFICATION_ID, buildNotification("Bağlanıyor..."))
                 Thread({ startVpn() }, "nikovpn-start").start()
             }
@@ -68,7 +79,6 @@ class NikoVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        XrayManager.protectFd = null
         instance = null
         stopVpn()
         super.onDestroy()
@@ -84,51 +94,109 @@ class NikoVpnService : VpnService() {
 
     private fun startVpn() {
         try {
-            // 1. Start Xray-core with the selected protocol config
-            val xrayConfig = XrayManager.buildConfig(protocol, settings, SOCKS5_PORT)
-            val xrayOk = XrayManager.start(xrayConfig, SOCKS5_PORT)
-            if (!xrayOk) throw Exception("Xray-core başlatılamadı")
+            // 1. Start Xray-core with the selected profile + user options
+            val xrayConfig = XrayConfigBuilder.build(protocol, settings, SOCKS5_PORT, HTTP_PORT, options)
+            XrayManager.initEnv(filesDir.absolutePath)
+            XrayManager.start(xrayConfig)?.let { throw Exception("Xray-core başlatılamadı: $it") }
 
-            // 2. Wait briefly for Xray to open the SOCKS5 port
-            Thread.sleep(300)
+            // 2. Wait until Xray has opened its SOCKS5 port (max 3 s)
+            waitForPort(SOCKS5_PORT, 3000)
 
-            // 3. Build TUN interface
+            // 3. Build the TUN interface
+            val mtu = options.optInt("mtu", 1500).coerceIn(1280, 9000)
             val builder =
                 Builder()
-                    .setSession("Nikoray")
-                    .setMtu(8500)
+                    .setSession(profileName.ifEmpty { "NikoRay" })
+                    .setMtu(mtu)
                     .addAddress("10.0.0.2", 24)
-                    .addRoute("0.0.0.0", 0) // Route all IPv4
-                    // No ::/0 route: the proxy server has no IPv6 egress, so v6 connections
-                    // would "connect" locally then die. Without a v6 route Android blocks v6
-                    // for this VPN and apps fall back to IPv4 immediately.
-                    .addDnsServer("8.8.8.8")
-                    .addDnsServer("1.1.1.1")
+                    .addRoute("0.0.0.0", 0)
+            if (options.optBoolean("ipv6")) {
+                builder.addAddress("fd66:6e6b:7279::2", 126).addRoute("::", 0)
+            }
+            // Without a v6 route Android blocks v6 for this VPN and apps fall back to IPv4.
 
-            // Exclude our own app from the tunnel (avoids routing loops)
-            builder.addDisallowedApplication(packageName)
+            val dnsList = options.optJSONArray("tunDns")
+            var dnsAdded = 0
+            if (dnsList != null) {
+                for (i in 0 until dnsList.length()) {
+                    try {
+                        builder.addDnsServer(dnsList.getString(i).trim())
+                        dnsAdded++
+                    } catch (e: Exception) {
+                        Log.w("NikoVPN", "Invalid DNS ignored: ${dnsList.optString(i)}")
+                    }
+                }
+            }
+            if (dnsAdded == 0) builder.addDnsServer("1.1.1.1").addDnsServer("8.8.8.8")
+
+            // 4. Per-app filter. Our own app always bypasses the tunnel (no routing loop).
+            applyAppFilter(builder)
 
             tunInterface = builder.establish()
                 ?: throw Exception("TUN arayüzü oluşturulamadı")
 
-            val tunFd = tunInterface!!.fd
-
-            // 4. Xray outbound sockets are protected via XrayManager.protectFd (wired in onCreate).
-            //    tun2socks connects to 127.0.0.1 (loopback) — no protect() needed there.
-
             // 5. Start tun2socks: reads from TUN fd, forwards to Xray SOCKS5
-            val t2sOk = Tun2SocksManager.start(tunFd, SOCKS5_PORT, cacheDir)
+            val t2sOk = Tun2SocksManager.start(tunInterface!!.fd, SOCKS5_PORT, cacheDir, mtu)
             if (!t2sOk) throw Exception("tun2socks başlatılamadı")
 
             // 6. Update notification and notify Flutter
-            startForeground(NOTIFICATION_ID, buildNotification("Bağlı"))
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIFICATION_ID, buildNotification("Bağlı · ${profileName.ifEmpty { protocol.uppercase() }}"))
             onConnected?.invoke()
-            Log.i("NikoVPN", "VPN tunnel up — protocol=$protocol, SOCKS5=127.0.0.1:$SOCKS5_PORT")
+            Log.i("NikoVPN", "VPN tunnel up — protocol=$protocol")
         } catch (e: Exception) {
             Log.e("NikoVPN", "startVpn error: ${e.message}", e)
             onError?.invoke(e.message ?: "Bilinmeyen hata")
             stopVpn()
         }
+    }
+
+    private fun applyAppFilter(builder: Builder) {
+        val mode = options.optString("appMode", "all")
+        val apps = options.optJSONArray("apps")
+        val list = mutableListOf<String>()
+        if (apps != null) for (i in 0 until apps.length()) list.add(apps.optString(i))
+        when {
+            mode == "allow" && list.isNotEmpty() -> {
+                var added = 0
+                for (pkg in list) {
+                    if (pkg == packageName) continue
+                    try {
+                        builder.addAllowedApplication(pkg)
+                        added++
+                    } catch (_: PackageManager.NameNotFoundException) {
+                    }
+                }
+                if (added == 0) builder.addDisallowedApplication(packageName)
+            }
+            mode == "bypass" -> {
+                builder.addDisallowedApplication(packageName)
+                for (pkg in list) {
+                    if (pkg == packageName) continue
+                    try {
+                        builder.addDisallowedApplication(pkg)
+                    } catch (_: PackageManager.NameNotFoundException) {
+                    }
+                }
+            }
+            else -> builder.addDisallowedApplication(packageName)
+        }
+    }
+
+    private fun waitForPort(
+        port: Int,
+        timeoutMs: Long,
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 200) }
+                return
+            } catch (_: Exception) {
+                Thread.sleep(100)
+            }
+        }
+        Log.w("NikoVPN", "Port $port did not open within ${timeoutMs}ms — continuing")
     }
 
     // ── VPN Stop ─────────────────────────────────────────────────────────────
@@ -155,7 +223,8 @@ class NikoVpnService : VpnService() {
         try {
             val j = JSONObject(raw)
             protocol = j.optString("protocol", "direct")
-            val map = mutableMapOf<String, Any>()
+            profileName = j.optString("name", "")
+            val map = mutableMapOf<String, Any?>()
             // host and port live at top-level — merge them first so outbound builders can use them
             map["host"] = j.optString("host", "")
             map["port"] = j.optInt("port", 443)

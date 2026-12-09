@@ -1,242 +1,352 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../demo.dart';
 import '../models/vpn_config.dart';
+import '../services/net_tools.dart';
 import '../services/vpn_channel.dart';
+import 'settings_provider.dart';
+
+enum LogLevel { info, ok, warn, error }
+
+class LogEntry {
+  const LogEntry(this.time, this.level, this.message);
+  final DateTime time;
+  final LogLevel level;
+  final String message;
+}
 
 class NikoConnectionState {
-  final ConnectionStatus status;
-  final VpnConfig? activeConfig;
-  final Duration uptime;
-  final double uploadSpeed;
-  final double downloadSpeed;
-  final int ping;
-  final List<String> logs;
-  final List<double> uploadHistory;
-  final List<double> downloadHistory;
-
   const NikoConnectionState({
     this.status = ConnectionStatus.disconnected,
     this.activeConfig,
     this.uptime = Duration.zero,
-    this.uploadSpeed = 0,
-    this.downloadSpeed = 0,
-    this.ping = 0,
+    this.downSpeed = 0,
+    this.upSpeed = 0,
+    this.downTotal = 0,
+    this.upTotal = 0,
+    this.latency,
     this.logs = const [],
-    this.uploadHistory = const [],
-    this.downloadHistory = const [],
+    this.downHistory = const [],
+    this.upHistory = const [],
+    this.lastError,
   });
+
+  final ConnectionStatus status;
+  final VpnConfig? activeConfig;
+  final Duration uptime;
+
+  /// Bytes per second.
+  final double downSpeed;
+  final double upSpeed;
+
+  /// Bytes since connect.
+  final double downTotal;
+  final double upTotal;
+
+  /// URL-test latency through the tunnel (ms); -1 failed, null unknown.
+  final int? latency;
+  final List<LogEntry> logs;
+  final List<double> downHistory;
+  final List<double> upHistory;
+  final String? lastError;
+
+  bool get isConnected => status == ConnectionStatus.connected;
+  bool get isBusy => status == ConnectionStatus.connecting || status == ConnectionStatus.disconnecting;
 
   NikoConnectionState copyWith({
     ConnectionStatus? status,
     VpnConfig? activeConfig,
     bool clearActive = false,
     Duration? uptime,
-    double? uploadSpeed,
-    double? downloadSpeed,
-    int? ping,
-    List<String>? logs,
-    List<double>? uploadHistory,
-    List<double>? downloadHistory,
+    double? downSpeed,
+    double? upSpeed,
+    double? downTotal,
+    double? upTotal,
+    int? latency,
+    bool clearLatency = false,
+    List<LogEntry>? logs,
+    List<double>? downHistory,
+    List<double>? upHistory,
+    String? lastError,
+    bool clearError = false,
   }) =>
       NikoConnectionState(
         status: status ?? this.status,
-        activeConfig:
-            clearActive ? null : (activeConfig ?? this.activeConfig),
+        activeConfig: clearActive ? null : (activeConfig ?? this.activeConfig),
         uptime: uptime ?? this.uptime,
-        uploadSpeed: uploadSpeed ?? this.uploadSpeed,
-        downloadSpeed: downloadSpeed ?? this.downloadSpeed,
-        ping: ping ?? this.ping,
+        downSpeed: downSpeed ?? this.downSpeed,
+        upSpeed: upSpeed ?? this.upSpeed,
+        downTotal: downTotal ?? this.downTotal,
+        upTotal: upTotal ?? this.upTotal,
+        latency: clearLatency ? null : (latency ?? this.latency),
         logs: logs ?? this.logs,
-        uploadHistory: uploadHistory ?? this.uploadHistory,
-        downloadHistory: downloadHistory ?? this.downloadHistory,
+        downHistory: downHistory ?? this.downHistory,
+        upHistory: upHistory ?? this.upHistory,
+        lastError: clearError ? null : (lastError ?? this.lastError),
       );
 }
 
 class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
-  Timer? _uptimeTimer;
-  Timer? _connectTimeout;
+  ConnectionNotifier(this._ref) : super(const NikoConnectionState()) {
+    if (VpnChannel.isSupported) {
+      _eventSub = VpnChannel.events.listen(_onEvent, cancelOnError: false);
+      VpnChannel.getStatus().then((s) {
+        if (s == 'connected' && mounted) _onConnected();
+      }).catchError((_) {});
+    }
+  }
+
+  final Ref _ref;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
+  Timer? _uptimeTimer;
+  Timer? _latencyTimer;
+  Timer? _connectTimeout;
+  Timer? _simTimer;
+  bool _wantConnected = false;
+  int _retries = 0;
+  static const _historyLength = 40;
 
-  ConnectionNotifier() : super(const NikoConnectionState()) {
-    _subscribeToNativeEvents();
+  // ── public API ────────────────────────────────────────────────────────────
+
+  Future<void> toggle(VpnConfig? config) async {
+    switch (state.status) {
+      case ConnectionStatus.connected:
+      case ConnectionStatus.connecting:
+        await disconnect();
+      case ConnectionStatus.disconnecting:
+        return;
+      case ConnectionStatus.disconnected:
+      case ConnectionStatus.error:
+        if (config != null) await connect(config);
+    }
   }
 
-  // ── Platform channel events ───────────────────────────────────────────────
+  Future<void> connect(VpnConfig config, {bool isRetry = false}) async {
+    if (!config.info.ready) {
+      _log(LogLevel.error, '${config.info.label} için motor henüz hazır değil.');
+      state = state.copyWith(status: ConnectionStatus.error, lastError: '${config.info.label} desteklenmiyor');
+      return;
+    }
+    if (!isRetry) _retries = 0;
+    _wantConnected = true;
+    final settings = _ref.read(settingsProvider);
+    var cfg = config;
+    if (settings.sniOverride.trim().isNotEmpty && cfg.security != 'none') {
+      cfg = cfg.copyWith(settings: {...cfg.settings, 'sni': settings.sniOverride.trim()});
+    }
 
-  void _subscribeToNativeEvents() {
-    if (!_isAndroidOrIos) return;
-    _eventSub = VpnChannel.events.listen(
-      (event) {
-        final evtType = event['event'] as String?;
-        if (evtType == 'connected') {
-          _onNativeConnected();
-        } else if (evtType == 'disconnected') {
-          _onNativeDisconnected();
-        } else if (evtType == 'error') {
-          final msg = event['message'] as String? ?? 'Bilinmeyen hata';
-          _addLog('[HATA] $msg');
-          state = state.copyWith(status: ConnectionStatus.error);
-          _stopUptimeTimer();
-        } else {
-          // Stats update
-          final dl = (event['downloadSpeed'] as num?)?.toDouble() ?? 0;
-          final ul = (event['uploadSpeed'] as num?)?.toDouble() ?? 0;
-          final p  = (event['ping'] as num?)?.toInt() ?? 0;
-          _updateStats(dl, ul, p);
+    state = state.copyWith(
+      status: ConnectionStatus.connecting,
+      activeConfig: cfg,
+      clearError: true,
+      clearLatency: true,
+    );
+    _log(LogLevel.info, 'Bağlanılıyor: ${cfg.name}');
+    _log(LogLevel.info, '${cfg.info.label} → ${cfg.host}:${cfg.port}'
+        '${cfg.transportSummary.isEmpty ? '' : ' (${cfg.transportSummary})'}');
+    final sni = (cfg.settings['sni'] ?? '').toString();
+    if (sni.isNotEmpty) _log(LogLevel.info, 'SNI: $sni');
+    if (settings.fragment) _log(LogLevel.info, 'TLS fragment açık (${settings.fragmentLength} / ${settings.fragmentInterval} ms)');
+    if (settings.mux) _log(LogLevel.info, 'Mux açık (eşzamanlılık ${settings.muxConcurrency})');
+    if (settings.appMode != 'all') _log(LogLevel.info, 'Uygulama filtresi: ${settings.appModeLabel} (${settings.apps.length})');
+
+    if (!VpnChannel.isSupported) {
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      if (_wantConnected && mounted) _onConnected();
+      return;
+    }
+    try {
+      await VpnChannel.connect(cfg, settings.toNativeOptions());
+      _connectTimeout?.cancel();
+      _connectTimeout = Timer(const Duration(seconds: 25), () {
+        if (state.status == ConnectionStatus.connecting) {
+          _onError('Bağlantı zaman aşımına uğradı (25 sn)');
         }
-      },
-      onError: (e) {
-        // cancelOnError: false — stream stays alive after error
-        _addLog('[HATA] Platform: $e');
-        state = state.copyWith(status: ConnectionStatus.error);
-        _stopUptimeTimer();
-      },
-      cancelOnError: false,  // stream stays alive so next connect attempt works
-    );
-  }
-
-  void _onNativeConnected() {
-    _connectTimeout?.cancel();
-    _connectTimeout = null;
-    state = state.copyWith(status: ConnectionStatus.connected);
-    _addLog('VPN bağlantısı kuruldu.');
-    _startUptimeTimer();
-  }
-
-  void _onNativeDisconnected() {
-    _stopUptimeTimer();
-    state = state.copyWith(
-      status: ConnectionStatus.disconnected,
-      clearActive: true,
-      uptime: Duration.zero,
-      uploadSpeed: 0,
-      downloadSpeed: 0,
-      ping: 0,
-      uploadHistory: [],
-      downloadHistory: [],
-    );
-    _addLog('Bağlantı kesildi.');
-  }
-
-  void _updateStats(double dl, double ul, int p) {
-    final dlH = [...state.downloadHistory, dl];
-    final ulH = [...state.uploadHistory, ul];
-    state = state.copyWith(
-      downloadSpeed: dl,
-      uploadSpeed: ul,
-      ping: p,
-      downloadHistory: dlH.length > 20 ? dlH.sublist(dlH.length - 20) : dlH,
-      uploadHistory:   ulH.length > 20 ? ulH.sublist(ulH.length - 20) : ulH,
-    );
-  }
-
-  // ── Public API ────────────────────────────────────────────────────────────
-
-  Future<void> connect(VpnConfig config) async {
-    state = state.copyWith(
-        status: ConnectionStatus.connecting, activeConfig: config);
-    final sni = config.settings['sni']?.toString() ?? '';
-    final net = config.settings['network']?.toString() ?? 'tcp';
-    final tls = config.settings['tls']?.toString() ?? '';
-    _addLog('── Bağlanıyor ──────────────────────');
-    _addLog('Sunucu : ${config.host}:${config.port}');
-    _addLog('Protokol: ${config.protocol.toUpperCase()} | Ağ: $net | TLS: ${tls.isNotEmpty ? tls : 'yok'}');
-    if (sni.isNotEmpty) _addLog('SNI    : $sni');
-    _addLog('────────────────────────────────────');
-
-    if (_isAndroidOrIos) {
-      try {
-        await VpnChannel.connect(config);
-        // Start 20-second timeout — if connected event doesn't arrive, report error
-        _connectTimeout?.cancel();
-        _connectTimeout = Timer(const Duration(seconds: 20), () {
-          if (state.status == ConnectionStatus.connecting) {
-            _addLog('[HATA] Bağlantı zaman aşımına uğradı (20s)');
-            state = state.copyWith(
-                status: ConnectionStatus.error, clearActive: true);
-          }
-        });
-      } catch (e) {
-        _addLog('[HATA] VPN başlatılamadı: $e');
-        state = state.copyWith(
-            status: ConnectionStatus.error, clearActive: true);
-      }
-    } else {
-      // Desktop/web: simulate
-      await Future.delayed(const Duration(seconds: 1));
-      _onNativeConnected();
+      });
+    } catch (e) {
+      _onError('VPN başlatılamadı: $e');
     }
   }
 
   Future<void> disconnect() async {
+    _wantConnected = false;
+    _connectTimeout?.cancel();
+    if (state.status == ConnectionStatus.disconnected) return;
     state = state.copyWith(status: ConnectionStatus.disconnecting);
-    _addLog('Bağlantı kesiliyor...');
-
-    if (_isAndroidOrIos) {
-      try {
-        await VpnChannel.disconnect();
-        // Status update comes via event channel
-      } catch (e) {
-        _addLog('Kesme hatası: $e');
-        _onNativeDisconnected();
-      }
-    } else {
-      await Future.delayed(const Duration(milliseconds: 500));
-      _onNativeDisconnected();
+    _log(LogLevel.info, 'Bağlantı kesiliyor…');
+    if (!VpnChannel.isSupported) {
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      _onDisconnected();
+      return;
+    }
+    try {
+      await VpnChannel.disconnect();
+    } catch (e) {
+      _log(LogLevel.warn, 'Kesme hatası: $e');
+      _onDisconnected();
     }
   }
 
-  void selectConfig(VpnConfig config) {
-    if (state.status == ConnectionStatus.disconnected ||
-        state.status == ConnectionStatus.error) {
-      state = state.copyWith(activeConfig: config);
+  /// Re-applies settings by reconnecting the active profile.
+  Future<void> reconnect() async {
+    final cfg = state.activeConfig;
+    if (cfg == null || !state.isConnected) return;
+    await disconnect();
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await connect(cfg);
+  }
+
+  Future<void> measureLatency() async {
+    if (!state.isConnected) return;
+    final ms = await NetTools.urlTest(_ref.read(settingsProvider).testUrl);
+    if (!mounted || !state.isConnected) return;
+    state = state.copyWith(latency: ms);
+    if (ms < 0) _log(LogLevel.warn, 'Gecikme testi başarısız (${_ref.read(settingsProvider).testUrl})');
+  }
+
+  void clearLogs() => state = state.copyWith(logs: const []);
+
+  // ── native events ─────────────────────────────────────────────────────────
+
+  void _onEvent(Map<String, dynamic> e) {
+    switch (e['event']) {
+      case 'connected':
+        _onConnected();
+      case 'disconnected':
+        _onDisconnected();
+      case 'error':
+        _onError(e['message'] as String? ?? 'Bilinmeyen hata');
+      case 'log':
+        _log(LogLevel.info, e['message'] as String? ?? '');
+      default:
+        _onStats(
+          (e['downloadSpeed'] as num?)?.toDouble() ?? 0,
+          (e['uploadSpeed'] as num?)?.toDouble() ?? 0,
+          rx: (e['rxBytes'] as num?)?.toDouble(),
+          tx: (e['txBytes'] as num?)?.toDouble(),
+        );
     }
   }
 
-  void clearLogs() => state = state.copyWith(logs: []);
-
-  // ── Timers ────────────────────────────────────────────────────────────────
-
-  void _startUptimeTimer() {
+  void _onConnected() {
+    _connectTimeout?.cancel();
+    _retries = 0;
+    state = state.copyWith(
+      status: ConnectionStatus.connected,
+      uptime: Duration.zero,
+      downTotal: 0,
+      upTotal: 0,
+      downHistory: const [],
+      upHistory: const [],
+    );
+    _log(LogLevel.ok, 'Bağlantı kuruldu.');
     _uptimeTimer?.cancel();
     _uptimeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      state =
-          state.copyWith(uptime: state.uptime + const Duration(seconds: 1));
+      if (mounted) state = state.copyWith(uptime: state.uptime + const Duration(seconds: 1));
+    });
+    _latencyTimer?.cancel();
+    Future<void>.delayed(const Duration(milliseconds: 1500), measureLatency);
+    _latencyTimer = Timer.periodic(const Duration(seconds: 20), (_) => measureLatency());
+    if (!VpnChannel.isSupported) _startSimulation();
+  }
+
+  void _onDisconnected() {
+    _stopTimers();
+    final wasWanted = _wantConnected;
+    state = state.copyWith(
+      status: ConnectionStatus.disconnected,
+      downSpeed: 0,
+      upSpeed: 0,
+      clearLatency: true,
+    );
+    _log(LogLevel.info, 'Bağlantı kesildi.');
+    if (wasWanted) _maybeRetry();
+  }
+
+  void _onError(String msg) {
+    _stopTimers();
+    _connectTimeout?.cancel();
+    state = state.copyWith(status: ConnectionStatus.error, lastError: msg, downSpeed: 0, upSpeed: 0);
+    _log(LogLevel.error, msg);
+    _maybeRetry();
+  }
+
+  void _maybeRetry() {
+    final cfg = state.activeConfig;
+    if (!_wantConnected || cfg == null || !_ref.read(settingsProvider).autoReconnect) return;
+    if (_retries >= 3) {
+      _log(LogLevel.warn, 'Otomatik yeniden bağlanma 3 denemeden sonra durduruldu.');
+      _wantConnected = false;
+      return;
+    }
+    _retries++;
+    _log(LogLevel.warn, 'Yeniden bağlanılıyor ($_retries/3)…');
+    Future<void>.delayed(Duration(seconds: 2 * _retries), () {
+      if (mounted && _wantConnected && state.status != ConnectionStatus.connected) {
+        connect(cfg, isRetry: true);
+      }
     });
   }
 
-  void _stopUptimeTimer() {
-    _uptimeTimer?.cancel();
-    _uptimeTimer = null;
-  }
+  void _onStats(double down, double up, {double? rx, double? tx}) {
+    if (!state.isConnected) return;
+    List<double> push(List<double> h, double v) {
+      final n = [...h, v];
+      return n.length > _historyLength ? n.sublist(n.length - _historyLength) : n;
+    }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-
-  void _addLog(String msg) {
-    final ts = DateTime.now();
-    final prefix =
-        '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}:${ts.second.toString().padLeft(2, '0')}';
-    final entry = '[$prefix] $msg';
-    final logs = [...state.logs, entry];
     state = state.copyWith(
-        logs: logs.length > 500 ? logs.sublist(logs.length - 500) : logs);
+      downSpeed: down,
+      upSpeed: up,
+      downTotal: rx ?? state.downTotal + down * 2,
+      upTotal: tx ?? state.upTotal + up * 2,
+      downHistory: push(state.downHistory, down),
+      upHistory: push(state.upHistory, up),
+    );
   }
 
-  bool get _isAndroidOrIos =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS;
+  /// Web / desktop / screenshot builds: realistic moving numbers.
+  void _startSimulation() {
+    _simTimer?.cancel();
+    final rnd = Random(7);
+    var t = 0.0;
+    // Pre-fill history so charts are populated immediately in screenshots.
+    if (kShots) {
+      for (var i = 0; i < _historyLength; i++) {
+        t += .35;
+        _onStats(1.6e6 + 1.1e6 * sin(t) + rnd.nextDouble() * 4e5, 9e4 + 6e4 * cos(t * 1.3) + rnd.nextDouble() * 2e4);
+      }
+      state = state.copyWith(downTotal: 284e6, upTotal: 19.4e6, uptime: const Duration(minutes: 42, seconds: 17));
+    }
+    _simTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      t += .35;
+      _onStats(1.6e6 + 1.1e6 * sin(t) + rnd.nextDouble() * 4e5, 9e4 + 6e4 * cos(t * 1.3) + rnd.nextDouble() * 2e4);
+    });
+  }
+
+  void _stopTimers() {
+    _uptimeTimer?.cancel();
+    _latencyTimer?.cancel();
+    _simTimer?.cancel();
+  }
+
+  void _log(LogLevel level, String msg) {
+    final logs = [...state.logs, LogEntry(DateTime.now(), level, msg)];
+    state = state.copyWith(logs: logs.length > 800 ? logs.sublist(logs.length - 800) : logs);
+  }
 
   @override
   void dispose() {
+    _stopTimers();
     _connectTimeout?.cancel();
-    _stopUptimeTimer();
     _eventSub?.cancel();
     super.dispose();
   }
 }
 
-final connectionProvider =
-    StateNotifierProvider<ConnectionNotifier, NikoConnectionState>(
-  (ref) => ConnectionNotifier(),
+final connectionProvider = StateNotifierProvider<ConnectionNotifier, NikoConnectionState>(
+  (ref) => ConnectionNotifier(ref),
 );
