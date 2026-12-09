@@ -164,7 +164,7 @@ class _MainShellState extends ConsumerState<_MainShell> {
                   children: [
                     for (var i = 0; i < _tabs.length; i++)
                       Expanded(
-                        flex: shell.currentIndex == i ? 9 : 6,
+                        flex: shell.currentIndex == i ? 12 : 7,
                         child: _NavItem(
                           icon: _tabs[i].$1,
                           label: _tabs[i].$2,
@@ -202,7 +202,11 @@ class _NavItem extends StatelessWidget {
         child: AnimatedContainer(
           duration: NkMotion.normal,
           curve: NkMotion.curve,
-          padding: EdgeInsets.symmetric(horizontal: selected ? 12 : 4, vertical: selected ? 9 : 4),
+          // fixed heights: the child swaps instantly while size animates, so
+          // both layouts must fit every in-between frame without overflow
+          height: selected ? 42 : 52,
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(horizontal: selected ? 12 : 2),
           decoration: BoxDecoration(
             gradient: selected ? NkColors.accentGradient : null,
             borderRadius: BorderRadius.circular(18),
@@ -225,6 +229,9 @@ class _NavItem extends StatelessWidget {
                   Icon(icon, size: 22, color: NkColors.text3),
                   const SizedBox(height: 3),
                   Text(label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.fade,
                       style: const TextStyle(
                           fontFamily: NkText.family, fontSize: 11, fontWeight: FontWeight.w600, color: NkColors.text3)),
                 ]),
