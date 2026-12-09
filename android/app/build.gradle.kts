@@ -49,7 +49,14 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Use the real release key when android/key.properties exists; otherwise fall back
+            // to the debug key so CI builds still produce an installable APK.
+            signingConfig =
+                if (keystoreProps.getProperty("storeFile") != null) {
+                    signingConfigs.getByName("release")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
             isMinifyEnabled = false
         }
     }

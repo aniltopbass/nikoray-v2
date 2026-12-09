@@ -1,0 +1,5 @@
+# name|route
+01-home|/
+02-config|/config
+03-tools|/tools
+04-settings|/settings
