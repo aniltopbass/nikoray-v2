@@ -41,7 +41,7 @@ class SubscriptionsScreen extends ConsumerWidget {
       if (ok == true) notifier.edit(s.id, name: name.text.trim(), url: url.text.trim());
     }
 
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: const Text('Abonelikler'),
         actions: [
@@ -59,11 +59,7 @@ class SubscriptionsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => addSubscriptionFlow(context, ref),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Abonelik', style: TextStyle(fontWeight: FontWeight.w700)),
-      ),
+      floatingActionButton: NkFab(icon: Icons.add_rounded, label: 'Abonelik', onPressed: () => addSubscriptionFlow(context, ref)),
       body: subs.isEmpty
           ? const NkEmptyState(
               icon: Icons.cloud_outlined,

@@ -44,7 +44,7 @@ class _AppFilterState extends ConsumerState<AppFilterScreen> {
       n.update((x) => x.copyWith(apps: next.toList()..sort()));
     }
 
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: const Text('Uygulama filtresi'),
         actions: [
@@ -201,7 +201,7 @@ class _RoutingRulesState extends ConsumerState<RoutingRulesScreen> {
           ]),
         );
 
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: const Text('Alan adı kuralları'),
         actions: [TextButton(onPressed: _save, child: const Text('Kaydet')), const SizedBox(width: NkSpace.sm)],
@@ -276,7 +276,7 @@ class _DnsSettingsState extends ConsumerState<DnsSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: const Text('DNS'),
         actions: [TextButton(onPressed: _save, child: const Text('Kaydet')), const SizedBox(width: NkSpace.sm)],
@@ -358,7 +358,7 @@ class _FragmentState extends ConsumerState<FragmentSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final on = ref.watch(settingsProvider.select((s) => s.fragment));
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: const Text('TLS fragment'),
         actions: [TextButton(onPressed: _save, child: const Text('Kaydet')), const SizedBox(width: NkSpace.sm)],
@@ -366,7 +366,7 @@ class _FragmentState extends ConsumerState<FragmentSettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, NkSpace.xxl),
         children: [
-          Card(
+          NkGlass(
             child: NkSwitchTile(
               icon: Icons.call_split_rounded,
               iconColor: NkColors.accent,
@@ -406,7 +406,7 @@ class _RulePresets extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(settingsProvider);
     final n = ref.read(settingsProvider.notifier);
-    return Card(
+    return NkGlass(
       child: Column(children: [
         NkSwitchTile(
           icon: Icons.block_rounded,
@@ -471,7 +471,7 @@ class _GeoDataState extends State<GeoDataScreen> {
   @override
   Widget build(BuildContext context) {
     final st = _status;
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: const Text('Geo verileri')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: NkSpace.xxl),

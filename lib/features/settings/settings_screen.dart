@@ -34,10 +34,10 @@ class SettingsScreen extends ConsumerWidget {
       apply(x);
     }
 
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: const Text('Ayarlar')),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: NkSpace.xxl),
+        padding: const EdgeInsets.only(bottom: NkSpace.navClearance),
         children: [
           if (connected)
             Padding(

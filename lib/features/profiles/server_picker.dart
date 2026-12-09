@@ -130,34 +130,34 @@ class _AutoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: NkSpace.sm),
-      child: Material(
-        color: selected ? NkColors.accentSoft(.07) : NkColors.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NkRadius.lg),
-          side: BorderSide(
-              color: selected ? NkColors.accent.withValues(alpha: .65) : NkColors.border, width: selected ? 1.4 : 1),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(NkRadius.lg),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(NkSpace.md + 2),
-            child: Row(children: [
-              const NkIconBox(Icons.bolt_rounded, color: NkColors.accent, size: 32),
-              const SizedBox(width: NkSpace.md),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(title, style: NkText.bodyStrong),
-                  const SizedBox(height: 2),
-                  Text(subtitle, style: NkText.caption),
-                ]),
-              ),
-            ]),
+    return NkGlass(
+      margin: const EdgeInsets.only(bottom: 10),
+      tint: NkColors.accent,
+      borderColor: NkColors.accent.withValues(alpha: selected ? .7 : .3),
+      glow: selected ? NkColors.accent : null,
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Row(children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            gradient: NkColors.accentGradient,
+            borderRadius: BorderRadius.circular(13),
+            boxShadow: NkShadow.glow(NkColors.accent, .35, 14),
           ),
+          child: const Icon(Icons.bolt_rounded, color: NkColors.onAccent, size: 24),
         ),
-      ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: NkText.bodyStrong),
+            const SizedBox(height: 2),
+            Text(subtitle, style: NkText.caption.copyWith(color: const Color(0xFFC9C9D1))),
+          ]),
+        ),
+        if (selected) const Icon(Icons.check_circle_rounded, color: NkColors.accent),
+      ]),
     );
   }
 }

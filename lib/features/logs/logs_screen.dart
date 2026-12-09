@@ -41,7 +41,7 @@ class _LogsScreenState extends ConsumerState<LogsScreen> {
         if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
       });
     }
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: const Text('Günlük'),
         actions: [

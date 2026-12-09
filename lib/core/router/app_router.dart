@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -125,25 +127,106 @@ class _MainShellState extends ConsumerState<_MainShell> {
   StatefulNavigationShell get shell => widget.shell;
 
   static const _tabs = [
-    (Icons.power_settings_new_rounded, Icons.power_settings_new_rounded, 'Bağlan'),
-    (Icons.dns_outlined, Icons.dns_rounded, 'Profiller'),
-    (Icons.handyman_outlined, Icons.handyman_rounded, 'Araçlar'),
-    (Icons.tune_outlined, Icons.tune_rounded, 'Ayarlar'),
+    (Icons.power_settings_new_rounded, 'Bağlan'),
+    (Icons.dns_rounded, 'Profiller'),
+    (Icons.handyman_rounded, 'Araçlar'),
+    (Icons.tune_rounded, 'Ayarlar'),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: NkColors.bg,
+      extendBody: true,
       body: shell,
-      bottomNavigationBar: DecoratedBox(
-        decoration: const BoxDecoration(border: Border(top: BorderSide(color: NkColors.divider))),
-        child: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
-          destinations: [
-            for (final t in _tabs)
-              NavigationDestination(icon: Icon(t.$1), selectedIcon: Icon(t.$2), label: t.$3),
-          ],
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(NkRadius.xl),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: Container(
+                height: 68,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(NkRadius.xl),
+                  gradient: const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xCC1A1B20), Color(0xE60E0F12)],
+                  ),
+                  border: Border.all(color: NkColors.border),
+                ),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < _tabs.length; i++)
+                      Expanded(
+                        child: _NavItem(
+                          icon: _tabs[i].$1,
+                          label: _tabs[i].$2,
+                          selected: shell.currentIndex == i,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            shell.goBranch(i, initialLocation: i == shell.currentIndex);
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({required this.icon, required this.label, required this.selected, required this.onTap});
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Center(
+        child: AnimatedContainer(
+          duration: NkMotion.normal,
+          curve: NkMotion.curve,
+          padding: EdgeInsets.symmetric(horizontal: selected ? 14 : 6, vertical: selected ? 9 : 4),
+          decoration: BoxDecoration(
+            gradient: selected ? NkColors.accentGradient : null,
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: selected ? NkShadow.glow(NkColors.accent, .35, 18) : null,
+          ),
+          child: selected
+              ? Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 19, color: NkColors.onAccent),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(label,
+                        maxLines: 1,
+                        overflow: TextOverflow.fade,
+                        softWrap: false,
+                        style: const TextStyle(
+                            fontFamily: NkText.family, fontSize: 12.5, fontWeight: FontWeight.w800, color: NkColors.onAccent)),
+                  ),
+                ])
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(icon, size: 22, color: NkColors.text3),
+                  const SizedBox(height: 3),
+                  Text(label,
+                      style: const TextStyle(
+                          fontFamily: NkText.family, fontSize: 11, fontWeight: FontWeight.w600, color: NkColors.text3)),
+                ]),
         ),
       ),
     );

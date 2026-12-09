@@ -93,7 +93,7 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
   @override
   Widget build(BuildContext context) {
     final p = _payload;
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: const Text('Payload oluşturucu')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, NkSpace.xxl),
@@ -242,7 +242,7 @@ class _IpHunterState extends State<IpHunterScreen> {
         helper: 'Virgülle ayırın. Örn: 10.1., 10.10., 100.64.',
         mono: true,
       ),
-      Card(
+      NkGlass(
         child: Padding(
           padding: const EdgeInsets.all(NkSpace.lg),
           child: Row(children: [
@@ -333,7 +333,7 @@ class _HotspotState extends ConsumerState<HotspotScreen> {
       n.update((x) => http ? x.copyWith(hotspotHttpPort: p) : x.copyWith(hotspotSocksPort: p));
     }
 
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: const Text('Hotspot paylaşımı')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: NkSpace.xxl),
@@ -422,7 +422,7 @@ class _HwidState extends State<HwidScreen> {
   @override
   Widget build(BuildContext context) {
     return ToolPage(title: 'HWID', children: [
-      Card(
+      NkGlass(
         child: Padding(
           padding: const EdgeInsets.all(NkSpace.xl),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

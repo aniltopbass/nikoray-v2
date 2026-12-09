@@ -19,7 +19,7 @@ class ToolPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: Text(title), actions: actions),
       body: SafeArea(
         top: false,
@@ -41,7 +41,7 @@ class TunnelSwitch extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final connected = ref.watch(connectionProvider.select((s) => s.isConnected));
-    return Card(
+    return NkGlass(
       child: NkTile(
         icon: Icons.vpn_key_outlined,
         iconColor: connected ? NkColors.success : NkColors.text3,
@@ -299,7 +299,7 @@ class _IpInfoState extends ConsumerState<IpInfoScreen> {
     return ToolPage(title: 'IP bilgisi', children: [
       TunnelSwitch(value: _tunnel, onChanged: (v) => setState(() => _tunnel = v)),
       const SizedBox(height: NkSpace.lg),
-      Card(
+      NkGlass(
         child: Padding(
           padding: const EdgeInsets.all(NkSpace.xl),
           child: _busy && i == null

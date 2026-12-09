@@ -260,7 +260,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   Widget build(BuildContext context) {
     final info = ProtocolInfo.of(_protocol);
     if (_orig != null && LockedProfiles.isLocked(_orig!)) {
-      return Scaffold(
+      return NkScaffold(
         appBar: AppBar(title: const Text('Kilitli profil')),
         body: const NkEmptyState(
           icon: Icons.lock_rounded,
@@ -269,7 +269,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         ),
       );
     }
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(
         title: Text(_orig == null ? 'Yeni ${info.label}' : 'Profili düzenle'),
         actions: [
@@ -438,7 +438,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           if (usesSsl) ...[
             const NkFormLabel('SSL / TLS'),
             NkField(label: 'SNI', controller: c('sni'), hint: 'bug.example.com', keyboard: TextInputType.url),
-            Card(
+            NkGlass(
               child: Column(children: [
                 NkSwitchTile(
                   title: 'Sertifikayı doğrulama',
@@ -498,7 +498,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           ]),
           NkField(label: 'Obfs (isteğe bağlı)', controller: c('obfs')),
           NkField(label: 'SNI (isteğe bağlı)', controller: c('sni'), keyboard: TextInputType.url),
-          Card(
+          NkGlass(
             child: NkSwitchTile(
               title: 'Sertifikayı doğrulama',
               value: _insecure,
@@ -518,7 +518,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             const SizedBox(width: NkSpace.md),
             Expanded(child: NkField(label: 'İndirme Mbps', controller: c('downMbps'), keyboard: TextInputType.number)),
           ]),
-          Card(
+          NkGlass(
             child: NkSwitchTile(
               title: 'Güvensiz sertifikaya izin ver',
               value: _insecure,
@@ -539,7 +539,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             options: const ['bbr', 'cubic', 'new_reno'],
             onChanged: (v) => setState(() => _congestion = v),
           ),
-          Card(
+          NkGlass(
             child: NkSwitchTile(
               title: 'Güvensiz sertifikaya izin ver',
               value: _insecure,
@@ -656,7 +656,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       ],
       if (_security == 'tls') ...[
         NkField(label: 'ALPN', controller: c('alpn'), hint: 'h2,http/1.1'),
-        Card(
+        NkGlass(
           child: NkSwitchTile(
             title: 'Güvensiz sertifikaya izin ver',
             subtitle: 'Yalnızca kendi imzalı sertifikalarda açın',

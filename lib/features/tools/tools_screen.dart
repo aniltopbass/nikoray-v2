@@ -14,10 +14,10 @@ class ToolsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hotspot = ref.watch(settingsProvider.select((s) => s.hotspot));
     void go(String p) => context.push(p);
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: const Text('Araçlar')),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: NkSpace.xxl),
+        padding: const EdgeInsets.only(bottom: NkSpace.navClearance),
         children: [
           NkSection(title: 'Ağ tanılama', children: [
             NkTile(

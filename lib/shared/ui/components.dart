@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/models/vpn_config.dart';
+import '../../core/providers/connection_provider.dart';
 import '../../core/theme/app_theme.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -120,7 +123,7 @@ class NkPillButton extends StatelessWidget {
     this.icon,
     this.style = NkPillStyle.primary,
     this.busy = false,
-    this.height = 56,
+    this.height = 58,
   });
 
   final String label;
@@ -132,20 +135,41 @@ class NkPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (bg, fg, border) = switch (style) {
-      NkPillStyle.primary => (NkColors.accent, NkColors.onAccent, NkColors.accent),
-      NkPillStyle.danger => (NkColors.surface2, NkColors.danger, NkColors.danger.withValues(alpha: .45)),
-      NkPillStyle.neutral => (NkColors.surface2, NkColors.text, NkColors.border),
-    };
     final enabled = onPressed != null;
+    final fg = !enabled
+        ? NkColors.text3
+        : switch (style) {
+            NkPillStyle.primary => NkColors.onAccent,
+            NkPillStyle.danger => NkColors.dangerHi,
+            NkPillStyle.neutral => NkColors.text,
+          };
+    final decoration = !enabled
+        ? ShapeDecoration(color: NkColors.surface3, shape: const StadiumBorder())
+        : switch (style) {
+            NkPillStyle.primary => ShapeDecoration(
+                gradient: NkColors.accentGradient,
+                shape: const StadiumBorder(),
+                shadows: NkShadow.glow(NkColors.accent, .38, 26),
+              ),
+            NkPillStyle.danger => ShapeDecoration(
+                color: NkColors.danger.withValues(alpha: .08),
+                shape: StadiumBorder(side: BorderSide(color: NkColors.danger.withValues(alpha: .5))),
+                shadows: NkShadow.glow(NkColors.danger, .14, 30),
+              ),
+            NkPillStyle.neutral => const ShapeDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [NkColors.glassTop, NkColors.glassBottom],
+                ),
+                shape: StadiumBorder(side: BorderSide(color: NkColors.border)),
+              ),
+          };
     return AnimatedContainer(
       duration: NkMotion.normal,
       curve: NkMotion.curve,
       height: height,
-      decoration: ShapeDecoration(
-        color: enabled ? bg : NkColors.surface3,
-        shape: StadiumBorder(side: BorderSide(color: enabled ? border : NkColors.border)),
-      ),
+      decoration: decoration,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -155,26 +179,299 @@ class NkPillButton extends StatelessWidget {
             child: AnimatedSwitcher(
               duration: NkMotion.fast,
               child: Row(
-                key: ValueKey('$label$busy'),
+                key: ValueKey('$label$busy$style'),
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (busy)
-                    SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2.2, color: fg),
-                    )
+                    SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: fg))
                   else if (icon != null)
-                    Icon(icon, size: 20, color: enabled ? fg : NkColors.text3),
+                    Icon(icon, size: 20, color: fg),
                   if (busy || icon != null) const SizedBox(width: NkSpace.sm + 2),
-                  Text(label,
-                      style: NkText.button.copyWith(color: enabled ? fg : NkColors.text3)),
+                  Text(label, style: NkText.button.copyWith(color: fg)),
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Gradient pill used instead of a Material FAB.
+class NkFab extends StatelessWidget {
+  const NkFab({super.key, required this.icon, required this.label, required this.onPressed});
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        gradient: NkColors.accentGradient,
+        shape: const StadiumBorder(),
+        shadows: NkShadow.glow(NkColors.accent, .4, 24),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, color: NkColors.onAccent, size: 22),
+              const SizedBox(width: 8),
+              Text(label, style: NkText.button.copyWith(color: NkColors.onAccent)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Surfaces: ambient page background, glass card, flag tile
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Scaffold with the Aura ambient background. The glow follows the connection
+/// state (green connected, red error, yellow otherwise).
+class NkScaffold extends ConsumerWidget {
+  const NkScaffold({
+    super.key,
+    this.appBar,
+    required this.body,
+    this.floatingActionButton,
+    this.floatingActionButtonLocation,
+    this.bottomNavigationBar,
+    this.extendBody = false,
+    this.backgroundColor,
+  });
+
+  final PreferredSizeWidget? appBar;
+  final Widget body;
+  final Widget? floatingActionButton;
+  final FloatingActionButtonLocation? floatingActionButtonLocation;
+  final Widget? bottomNavigationBar;
+  final bool extendBody;
+  final Color? backgroundColor;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(connectionProvider.select((s) => s.status));
+    final glow = switch (status) {
+      ConnectionStatus.connected => NkColors.success,
+      ConnectionStatus.error => NkColors.danger,
+      _ => NkColors.accent,
+    };
+    return Stack(
+      children: [
+        Positioned.fill(child: NkAmbient(glow: glow, strong: status == ConnectionStatus.connected)),
+        Scaffold(
+          backgroundColor: backgroundColor ?? Colors.transparent,
+          appBar: appBar,
+          body: body,
+          extendBody: extendBody,
+          floatingActionButton: floatingActionButton,
+          floatingActionButtonLocation: floatingActionButtonLocation,
+          bottomNavigationBar: bottomNavigationBar,
+        ),
+      ],
+    );
+  }
+}
+
+class NkAmbient extends StatelessWidget {
+  const NkAmbient({super.key, this.glow = NkColors.accent, this.strong = false});
+  final Color glow;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget blob(Alignment center, double radius, Color c) => Positioned.fill(
+          child: AnimatedContainer(
+            duration: NkMotion.slow,
+            decoration: BoxDecoration(
+              gradient: RadialGradient(center: center, radius: radius, colors: [c, c.withValues(alpha: 0)]),
+            ),
+          ),
+        );
+    return ColoredBox(
+      color: NkColors.bg,
+      child: Stack(children: [
+        blob(const Alignment(0, -.62), 1.0, glow.withValues(alpha: strong ? .20 : .11)),
+        blob(const Alignment(1.1, -1.1), .9, NkColors.accent.withValues(alpha: .10)),
+        blob(const Alignment(-1.2, 1.15), 1.1, NkColors.info.withValues(alpha: .07)),
+      ]),
+    );
+  }
+}
+
+/// Frosted glass card: soft vertical gradient, hairline border, deep shadow.
+class NkGlass extends StatelessWidget {
+  const NkGlass({
+    super.key,
+    required this.child,
+    this.padding,
+    this.margin,
+    this.radius = NkRadius.lg,
+    this.tint,
+    this.borderColor,
+    this.glow,
+    this.onTap,
+    this.onLongPress,
+    this.clipBehavior = Clip.antiAlias,
+    this.shadow = true,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final EdgeInsetsGeometry? margin;
+  final double radius;
+  final Color? tint;
+  final Color? borderColor;
+  final Color? glow;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final Clip clipBehavior;
+  final bool shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    final br = BorderRadius.circular(radius);
+    Widget content = padding == null ? child : Padding(padding: padding!, child: child);
+    if (onTap != null || onLongPress != null) {
+      content = InkWell(borderRadius: br, onTap: onTap, onLongPress: onLongPress, child: content);
+    }
+    return AnimatedContainer(
+      duration: NkMotion.normal,
+      curve: NkMotion.curve,
+      margin: margin,
+      decoration: BoxDecoration(
+        borderRadius: br,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: tint == null
+              ? const [NkColors.glassTop, NkColors.glassBottom]
+              : [tint!.withValues(alpha: .13), tint!.withValues(alpha: .03)],
+        ),
+        border: Border.all(color: borderColor ?? NkColors.border, width: borderColor == null ? 1 : 1.3),
+        boxShadow: [
+          if (shadow) ...NkShadow.card,
+          if (glow != null) BoxShadow(color: glow!.withValues(alpha: .16), blurRadius: 26, spreadRadius: 1),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: br,
+        clipBehavior: clipBehavior,
+        child: Material(type: MaterialType.transparency, child: content),
+      ),
+    );
+  }
+}
+
+/// Rounded gradient tile with a country code (or protocol short name).
+class NkFlag extends StatelessWidget {
+  const NkFlag(this.code, {super.key, this.size = 42, this.fallback});
+  final String code;
+  final double size;
+  final Color? fallback;
+
+  static const _countries = <String, List<Color>>{
+    'TR': [Color(0xFFEF4444), Color(0xFFB91C1C)],
+    'DE': [Color(0xFF475569), Color(0xFF0F172A)],
+    'NL': [Color(0xFFF97316), Color(0xFF1D4ED8)],
+    'FI': [Color(0xFF60A5FA), Color(0xFF1E3A8A)],
+    'SE': [Color(0xFF3B82F6), Color(0xFFCA8A04)],
+    'NO': [Color(0xFFEF4444), Color(0xFF1E3A8A)],
+    'US': [Color(0xFF3B82F6), Color(0xFFB91C1C)],
+    'GB': [Color(0xFF1E3A8A), Color(0xFFDC2626)],
+    'UK': [Color(0xFF1E3A8A), Color(0xFFDC2626)],
+    'FR': [Color(0xFF2563EB), Color(0xFFDC2626)],
+    'RU': [Color(0xFF2563EB), Color(0xFFDC2626)],
+    'IR': [Color(0xFF16A34A), Color(0xFFDC2626)],
+    'AE': [Color(0xFF16A34A), Color(0xFF111827)],
+    'SG': [Color(0xFFEF4444), Color(0xFF7F1D1D)],
+    'JP': [Color(0xFFF87171), Color(0xFF991B1B)],
+    'PL': [Color(0xFFF87171), Color(0xFF7F1D1D)],
+    'AT': [Color(0xFFEF4444), Color(0xFF7F1D1D)],
+    'CH': [Color(0xFFEF4444), Color(0xFF991B1B)],
+    'CA': [Color(0xFFEF4444), Color(0xFF991B1B)],
+    'IT': [Color(0xFF16A34A), Color(0xFFDC2626)],
+    'ES': [Color(0xFFDC2626), Color(0xFFCA8A04)],
+    'AZ': [Color(0xFF0EA5E9), Color(0xFF16A34A)],
+    'KZ': [Color(0xFF0EA5E9), Color(0xFF0369A1)],
+    'UA': [Color(0xFF2563EB), Color(0xFFCA8A04)],
+    'HK': [Color(0xFFEF4444), Color(0xFF991B1B)],
+    'IN': [Color(0xFFF97316), Color(0xFF16A34A)],
+  };
+
+  /// "TR · İstanbul" → TR; otherwise the protocol's short name.
+  static (String, Color?) forConfig(VpnConfig c) {
+    final m = RegExp(r'^\s*([A-Za-z]{2})(?=[\s·\-_|:]|$)').firstMatch(c.name);
+    final cc = m?.group(1)?.toUpperCase();
+    if (cc != null && _countries.containsKey(cc)) return (cc, null);
+    final short = c.info.short;
+    return (short.length > 4 ? short.substring(0, 3) : short, c.info.color);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = _countries[code] ??
+        [
+          (fallback ?? NkColors.text3),
+          Color.lerp(fallback ?? NkColors.text3, Colors.black, .55)!,
+        ];
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * .32),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+        boxShadow: [BoxShadow(color: colors.first.withValues(alpha: .32), blurRadius: 14, offset: const Offset(0, 6))],
+        border: Border.all(color: Colors.white.withValues(alpha: .12)),
+      ),
+      child: Text(
+        code,
+        style: TextStyle(
+          fontFamily: NkText.family,
+          fontWeight: FontWeight.w900,
+          fontSize: size * (code.length > 2 ? .26 : .31),
+          color: Colors.white,
+          letterSpacing: .3,
+        ),
+      ),
+    );
+  }
+}
+
+/// Signal bars derived from latency.
+class NkSignal extends StatelessWidget {
+  const NkSignal({super.key, required this.ms});
+  final int? ms;
+  @override
+  Widget build(BuildContext context) {
+    final level = ms == null || ms! < 0 ? 0 : (ms! < 120 ? 4 : ms! < 300 ? 3 : ms! < 800 ? 2 : 1);
+    final c = NkColors.latency(ms);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (var i = 0; i < 4; i++)
+          Container(
+            width: 4,
+            height: 6.0 + i * 4,
+            margin: const EdgeInsets.only(left: 3),
+            decoration: BoxDecoration(
+              color: i < level ? c : NkColors.surface3,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -213,10 +510,7 @@ class NkSection extends StatelessWidget {
                 if (trailing != null) trailing!,
               ]),
             ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(children: items),
-          ),
+          NkGlass(child: Column(children: items)),
           if (footer != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.sm, NkSpace.xs, 0),
@@ -241,10 +535,15 @@ class NkIconBox extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: .12),
-        borderRadius: BorderRadius.circular(NkRadius.sm + 2),
+        borderRadius: BorderRadius.circular(size * .32),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [color.withValues(alpha: .24), color.withValues(alpha: .08)],
+        ),
+        border: Border.all(color: color.withValues(alpha: .18)),
       ),
-      child: Icon(icon, size: size * .55, color: color),
+      child: Icon(icon, size: size * .52, color: color),
     );
   }
 }
@@ -500,7 +799,11 @@ class NkSegmented<T> extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: NkColors.surface2,
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [NkColors.glassTop, NkColors.glassBottom],
+        ),
         borderRadius: BorderRadius.circular(NkRadius.pill),
         border: Border.all(color: NkColors.border),
       ),
@@ -515,8 +818,9 @@ class NkSegmented<T> extends StatelessWidget {
                 duration: NkMotion.fast,
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
-                  color: sel ? NkColors.accent : Colors.transparent,
+                  gradient: sel ? NkColors.accentGradient : null,
                   borderRadius: BorderRadius.circular(NkRadius.pill),
+                  boxShadow: sel ? NkShadow.glow(NkColors.accent, .28, 14) : null,
                 ),
                 child: Text(
                   e.value,
@@ -558,7 +862,7 @@ class NkConsole extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: NkColors.surface,
+        color: const Color(0x66000000),
         borderRadius: BorderRadius.circular(NkRadius.md),
         border: Border.all(color: NkColors.border),
       ),

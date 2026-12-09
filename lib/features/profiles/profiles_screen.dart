@@ -180,15 +180,11 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
           _search.clear();
         });
       },
-      child: Scaffold(
+      child: NkScaffold(
         appBar: _multi ? _multiBar(visible) : _normalBar(visible, testing),
         floatingActionButton: _multi
             ? null
-            : FloatingActionButton.extended(
-                onPressed: () => showAddSheet(context, ref),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('Ekle', style: TextStyle(fontWeight: FontWeight.w700)),
-              ),
+            : NkFab(icon: Icons.add_rounded, label: 'Ekle', onPressed: () => showAddSheet(context, ref)),
         body: Column(
           children: [
             _GroupBar(
@@ -224,7 +220,7 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
                         }
                       },
                       child: ListView(
-                        padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.xs, NkSpace.lg, 96),
+                        padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.xs, NkSpace.lg, NkSpace.navClearance + 40),
                         children: [
                           if (currentSub != null) _SubscriptionCard(sub: currentSub, count: visible.length),
                           if (visible.isEmpty)
@@ -417,28 +413,39 @@ class _GroupBar extends StatelessWidget {
       for (final s in subs) (s.id, s.name, count(s.id)),
     ];
     return SizedBox(
-      height: 48,
+      height: 54,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: NkSpace.lg, vertical: NkSpace.sm),
+        padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, 10),
         itemCount: groups.length,
         separatorBuilder: (_, __) => const SizedBox(width: NkSpace.sm),
         itemBuilder: (_, i) {
           final g = groups[i];
           final sel = g.$1 == group;
-          return ChoiceChip(
-            label: Text('${g.$2}  ${g.$3}'),
-            selected: sel,
-            showCheckmark: false,
-            onSelected: (_) => onChanged(g.$1),
-            labelStyle: TextStyle(
-              color: sel ? NkColors.onAccent : NkColors.text2,
-              fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 13,
+          return GestureDetector(
+            onTap: () => onChanged(g.$1),
+            child: AnimatedContainer(
+              duration: NkMotion.normal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                gradient: sel
+                    ? NkColors.accentGradient
+                    : const LinearGradient(colors: [NkColors.glassTop, NkColors.glassBottom]),
+                borderRadius: BorderRadius.circular(NkRadius.pill),
+                border: sel ? null : Border.all(color: NkColors.border),
+                boxShadow: sel ? NkShadow.glow(NkColors.accent, .3, 14) : null,
+              ),
+              child: Text(
+                '${g.$2}  ${g.$3}',
+                style: TextStyle(
+                  fontFamily: NkText.family,
+                  color: sel ? NkColors.onAccent : NkColors.text2,
+                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
             ),
-            selectedColor: NkColors.accent,
-            side: BorderSide(color: sel ? NkColors.accent : NkColors.border),
-            visualDensity: VisualDensity.compact,
           );
         },
       ),
@@ -465,7 +472,7 @@ class _SubscriptionCard extends ConsumerWidget {
                 : NkColors.accent;
     return Padding(
       padding: const EdgeInsets.only(bottom: NkSpace.md),
-      child: Card(
+      child: NkGlass(
         child: Padding(
           padding: const EdgeInsets.all(NkSpace.lg),
           child: Column(

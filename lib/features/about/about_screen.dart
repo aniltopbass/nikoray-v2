@@ -13,7 +13,7 @@ class AboutScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final ready = ProtocolInfo.all.where((p) => p.ready).map((p) => p.label).join(', ');
     final soon = ProtocolInfo.all.where((p) => !p.ready).map((p) => p.label).join(', ');
-    return Scaffold(
+    return NkScaffold(
       appBar: AppBar(title: const Text('Hakkında')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: NkSpace.xxl),

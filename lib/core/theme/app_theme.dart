@@ -24,6 +24,7 @@ abstract final class AppTheme {
 
     final base = ThemeData(
       useMaterial3: true,
+      fontFamily: NkText.family,
       brightness: Brightness.dark,
       colorScheme: scheme,
       scaffoldBackgroundColor: NkColors.bg,
@@ -32,11 +33,12 @@ abstract final class AppTheme {
 
     return base.copyWith(
       textTheme: base.textTheme.apply(
+        fontFamily: NkText.family,
         bodyColor: NkColors.text,
         displayColor: NkColors.text,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: NkColors.bg,
+        backgroundColor: Colors.transparent,
         foregroundColor: NkColors.text,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -109,7 +111,7 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: NkColors.surface2,
+        fillColor: const Color(0x0DFFFFFF),
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
             horizontal: NkSpace.lg, vertical: 14),
@@ -171,7 +173,7 @@ abstract final class AppTheme {
         shape: StadiumBorder(),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: NkColors.surface,
+        backgroundColor: Color(0xFF121317),
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         dragHandleColor: NkColors.text3,
@@ -205,7 +207,7 @@ abstract final class AppTheme {
             borderRadius: BorderRadius.circular(NkRadius.md)),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: NkColors.surface2,
+        backgroundColor: NkColors.glassTop,
         selectedColor: NkColors.accentSoft(.18),
         side: const BorderSide(color: NkColors.border),
         labelStyle: const TextStyle(
