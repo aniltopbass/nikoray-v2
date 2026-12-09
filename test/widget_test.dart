@@ -9,6 +9,10 @@ void main() {
   testWidgets('app starts on the connect tab and switches tabs', (tester) async {
     // Desktop platform → no native VPN channel is used.
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    // Phone-sized surface (390 x 844 logical) so the whole home screen is built.
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
 
