@@ -12,6 +12,7 @@ import '../../core/providers/connection_provider.dart';
 import '../../core/providers/latency_provider.dart';
 import '../../core/providers/subscription_provider.dart';
 import '../../core/services/backup.dart';
+import '../../core/services/locked_profiles.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../shared/ui/components.dart';
@@ -252,7 +253,13 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
                                         size: 20,
                                       ),
                                       onSelected: (v) => _rowMenu(c, v),
-                                      itemBuilder: (_) => [
+                                      itemBuilder: (_) => LockedProfiles.isLocked(c)
+                                          ? [
+                                              _item('test', Icons.speed_rounded, 'Gecikme testi'),
+                                              const PopupMenuDivider(),
+                                              _item('delete', Icons.delete_outline_rounded, 'Sil', danger: true),
+                                            ]
+                                          : [
                                         _item('edit', Icons.edit_outlined, 'Düzenle'),
                                         _item('share', Icons.qr_code_rounded, 'QR ile paylaş'),
                                         _item('copy', Icons.link_rounded, 'Bağlantıyı kopyala'),
@@ -347,6 +354,14 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
             final list = ref.read(configListProvider).where((c) => _checked.contains(c.id) && c.info.ready).toList();
             ref.read(latencyTesterProvider.notifier).test(list);
             setState(_checked.clear);
+          },
+        ),
+        IconButton(
+          tooltip: 'Kilitli dosya oluştur',
+          icon: const Icon(Icons.lock_outline_rounded),
+          onPressed: () {
+            final list = ref.read(configListProvider).where((c) => _checked.contains(c.id)).toList();
+            exportLockedFlow(context, list);
           },
         ),
         IconButton(

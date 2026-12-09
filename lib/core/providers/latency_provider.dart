@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/vpn_config.dart';
 import '../services/net_tools.dart';
+import '../services/vpn_channel.dart';
 import 'config_list_provider.dart';
+import 'connection_provider.dart';
+import 'settings_provider.dart';
 
 /// Ids of profiles whose TCP latency test is running.
 class LatencyTester extends StateNotifier<Set<String>> {
@@ -13,8 +16,20 @@ class LatencyTester extends StateNotifier<Set<String>> {
 
   bool get running => state.isNotEmpty;
 
-  Future<void> test(List<VpnConfig> configs, {int concurrency = 8}) async {
-    final todo = configs.where((c) => !state.contains(c.id)).toList();
+  /// Real delay (Xray URL test) for Xray profiles when enabled, TCP connect time
+  /// otherwise; UDP / DNS tunnels cannot be probed without connecting.
+  Future<int?> _probe(VpnConfig c) async {
+    final s = _ref.read(settingsProvider);
+    if (s.latencyMode == 'real' && VpnChannel.isSupported && c.info.engine == 'xray') {
+      return VpnChannel.measureDelay(c, nativeOptionsFor(s, _ref.read(configListProvider), c), s.testUrl);
+    }
+    if (!c.info.pingable) return null;
+    return NetTools.tcpPing(c.host, c.port);
+  }
+
+  Future<void> test(List<VpnConfig> configs, {int? concurrency}) async {
+    concurrency ??= _ref.read(settingsProvider).latencyMode == 'real' ? 4 : 8;
+    final todo = configs.where((c) => !state.contains(c.id) && c.info.ready).toList();
     if (todo.isEmpty) return;
     final list = _ref.read(configListProvider.notifier);
     list.clearPings(todo.map((c) => c.id));
@@ -23,7 +38,7 @@ class LatencyTester extends StateNotifier<Set<String>> {
     Future<void> worker() async {
       while (next < todo.length) {
         final c = todo[next++];
-        final ms = await NetTools.tcpPing(c.host, c.port);
+        final ms = await _probe(c);
         if (!mounted) return;
         list.setPing(c.id, ms);
         state = {...state}..remove(c.id);

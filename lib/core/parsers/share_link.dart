@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:uuid/uuid.dart';
 
 import '../models/vpn_config.dart';
+import 'config_formats.dart';
 
 const _uuid = Uuid();
 
@@ -18,18 +19,24 @@ class ParseResult {
 abstract final class ShareLink {
   static const schemes = [
     'vmess://', 'vless://', 'trojan://', 'ss://', 'socks://', 'socks5://',
-    'wireguard://', 'wg://', 'hysteria2://', 'hy2://', 'tuic://',
+    'wireguard://', 'wg://', 'hysteria2://', 'hy2://', 'tuic://', 'hysteria://',
+    'ssh://', 'slowdns://',
   ];
+
+  /// SSH seller format `host:port@user:pass`; a port range (`1-65535`) means UDP Custom.
+  static final _account = RegExp(r'^([A-Za-z0-9.\-]+):(\d{1,5}(?:-\d{1,5})?)@([^:@\s]+):(\S+)$');
 
   static bool looksLikeLink(String s) {
     final t = s.trim().toLowerCase();
-    return schemes.any(t.startsWith);
+    return schemes.any(t.startsWith) || _account.hasMatch(s.trim());
   }
 
   /// Parses many links separated by whitespace/newlines. Also accepts a
   /// base64-encoded block (the usual subscription body format).
   static ParseResult parseMany(String text, {String group = kLocalGroup}) {
     var body = text.trim();
+    final structured = ConfigFormats.tryParse(body, group: group);
+    if (structured != null) return ParseResult(structured, 0);
     if (!body.contains('://')) {
       final decoded = tryDecodeB64(body);
       if (decoded != null && decoded.contains('://')) body = decoded;
@@ -61,6 +68,11 @@ abstract final class ShareLink {
       if (lower.startsWith('wireguard://') || lower.startsWith('wg://')) return _wireguard(l, group);
       if (lower.startsWith('hysteria2://') || lower.startsWith('hy2://')) return _hysteria2(l, group);
       if (lower.startsWith('tuic://')) return _tuic(l, group);
+      if (lower.startsWith('hysteria://')) return _hysteria1(l, group);
+      if (lower.startsWith('ssh://')) return _ssh(l, group);
+      if (lower.startsWith('slowdns://')) return _slowdns(l, group);
+      final m = _account.firstMatch(l);
+      if (m != null) return _account2(m, group);
     } catch (_) {
       // fall through
     }
@@ -304,7 +316,9 @@ abstract final class ShareLink {
         'obfs': q['obfs'] ?? '',
         'obfsPassword': q['obfs-password'] ?? '',
         'allowInsecure': (q['insecure'] ?? '0') == '1',
-        'tls': 'tls',
+        'ports': q['mport'] ?? '',
+        'upMbps': int.tryParse(q['upmbps'] ?? '') ?? 0,
+        'downMbps': int.tryParse(q['downmbps'] ?? '') ?? 0,
       },
       group: group,
     );
@@ -326,8 +340,116 @@ abstract final class ShareLink {
         'sni': q['sni'] ?? '',
         'alpn': q['alpn'] ?? '',
         'congestion': q['congestion_control'] ?? 'bbr',
-        'tls': 'tls',
+        'allowInsecure': (q['allow_insecure'] ?? q['insecure'] ?? '0') == '1',
       },
+      group: group,
+    );
+  }
+
+  static VpnConfig _hysteria1(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    return _make(
+      protocol: 'udp-custom',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 36712,
+      settings: {
+        'authStr': q['auth'] ?? q['auth_str'] ?? Uri.decodeComponent(u.userInfo),
+        'sni': q['peer'] ?? q['sni'] ?? '',
+        'allowInsecure': (q['insecure'] ?? '1') == '1',
+        'upMbps': int.tryParse(q['upmbps'] ?? '') ?? 50,
+        'downMbps': int.tryParse(q['downmbps'] ?? '') ?? 100,
+        'obfs': q['obfsParam'] ?? q['obfs'] ?? '',
+        'alpn': q['alpn'] ?? '',
+      },
+      group: group,
+    );
+  }
+
+  static (String, String) _userPass(Uri u) {
+    final info = Uri.decodeComponent(u.userInfo);
+    final i = info.indexOf(':');
+    return i < 0 ? (info, '') : (info.substring(0, i), info.substring(i + 1));
+  }
+
+  /// NikoRay SSH link: ssh://user:pass@host:port?mode=&payload=&proxy=h:p&sni=&insecure=&after=&udpgw=&ua=#name
+  static VpnConfig _ssh(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    final (user, pass) = _userPass(u);
+    final proxy = (q['proxy'] ?? '').split(':');
+    final mode = q['mode'] ?? (q['payload'] != null ? 'payload' : 'direct');
+    return _make(
+      protocol: 'ssh',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 22,
+      settings: {
+        'user': user,
+        'password': pass,
+        'sshMode': mode,
+        'payload': q['payload'] ?? '',
+        'proxyHost': proxy.first,
+        'proxyPort': proxy.length > 1 ? int.tryParse(proxy[1]) ?? 8080 : 8080,
+        'ssl': mode == 'ssl' || mode == 'ssl-payload',
+        'sni': q['sni'] ?? '',
+        'allowInsecure': (q['insecure'] ?? '1') == '1',
+        'sslAfterPayload': (q['after'] ?? '0') == '1',
+        'udpgw': q['udpgw'] ?? '127.0.0.1:7300',
+        'userAgent': q['ua'] ?? '',
+      },
+      group: group,
+    );
+  }
+
+  /// slowdns://user:pass@host:port?ns=&pubkey=&dns=8.8.8.8:53&transport=udp&udpgw=#name
+  static VpnConfig _slowdns(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    final (user, pass) = _userPass(u);
+    return _make(
+      protocol: 'slowdns',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 22,
+      settings: {
+        'user': user,
+        'password': pass,
+        'nsDomain': q['ns'] ?? '',
+        'pubKey': q['pubkey'] ?? '',
+        'dnsResolver': q['dns'] ?? '8.8.8.8:53',
+        'dnsTransport': q['transport'] ?? 'udp',
+        'udpgw': q['udpgw'] ?? '127.0.0.1:7300',
+      },
+      group: group,
+    );
+  }
+
+  /// host:port@user:pass (SSH) · host:1-65535@user:pass (UDP Custom)
+  static VpnConfig _account2(RegExpMatch m, String group) {
+    final host = m.group(1)!;
+    final portSpec = m.group(2)!;
+    final user = m.group(3)!;
+    final pass = m.group(4)!;
+    if (portSpec.contains('-')) {
+      final parts = portSpec.split('-').map(int.parse).toList();
+      final port = (parts[0] <= 36712 && 36712 <= parts[1]) ? 36712 : parts[0];
+      return _make(
+        protocol: 'udp-custom',
+        name: '$host (UDP)',
+        host: host,
+        port: port,
+        settings: {'authStr': '$user:$pass', 'allowInsecure': true, 'upMbps': 50, 'downMbps': 100},
+        group: group,
+      );
+    }
+    return _make(
+      protocol: 'ssh',
+      name: '$host (SSH)',
+      host: host,
+      port: int.parse(portSpec),
+      settings: {'user': user, 'password': pass, 'sshMode': 'direct', 'udpgw': '127.0.0.1:7300'},
       group: group,
     );
   }
@@ -425,6 +547,49 @@ abstract final class ShareLink {
           if (s['allowInsecure'] == true) 'insecure': '1',
         };
         return 'hysteria2://${Uri.encodeComponent(v('password'))}@$hostPart:${c.port}?${query(q)}#$name';
+      case 'tuic':
+        final q = <String, String>{
+          if (v('sni').isNotEmpty) 'sni': v('sni'),
+          if (v('alpn').isNotEmpty) 'alpn': v('alpn'),
+          'congestion_control': v('congestion', 'bbr'),
+          if (s['allowInsecure'] == true) 'allow_insecure': '1',
+        };
+        final cred = '${Uri.encodeComponent(v('uuid'))}:${Uri.encodeComponent(v('password'))}';
+        return 'tuic://$cred@$hostPart:${c.port}?${query(q)}#$name';
+      case 'udp-custom':
+        final q = <String, String>{
+          'auth': v('authStr'),
+          if (v('sni').isNotEmpty) 'peer': v('sni'),
+          'insecure': s['allowInsecure'] == false ? '0' : '1',
+          'upmbps': v('upMbps', '50'),
+          'downmbps': v('downMbps', '100'),
+          if (v('obfs').isNotEmpty) 'obfsParam': v('obfs'),
+        };
+        return 'hysteria://$hostPart:${c.port}?${query(q)}#$name';
+      case 'ssh':
+        final mode = v('sshMode', 'direct');
+        final q = <String, String>{
+          'mode': mode,
+          if (v('payload').isNotEmpty) 'payload': v('payload'),
+          if (v('proxyHost').isNotEmpty) 'proxy': '${v('proxyHost')}:${v('proxyPort', '8080')}',
+          if (v('sni').isNotEmpty) 'sni': v('sni'),
+          if (s['allowInsecure'] == false) 'insecure': '0',
+          if (s['sslAfterPayload'] == true) 'after': '1',
+          if (v('udpgw').isNotEmpty) 'udpgw': v('udpgw'),
+          if (v('userAgent').isNotEmpty) 'ua': v('userAgent'),
+        };
+        final cred = '${Uri.encodeComponent(v('user'))}:${Uri.encodeComponent(v('password'))}';
+        return 'ssh://$cred@$hostPart:${c.port}?${query(q)}#$name';
+      case 'slowdns':
+        final q = <String, String>{
+          'ns': v('nsDomain'),
+          'pubkey': v('pubKey'),
+          'dns': v('dnsResolver', '8.8.8.8:53'),
+          'transport': v('dnsTransport', 'udp'),
+          if (v('udpgw').isNotEmpty) 'udpgw': v('udpgw'),
+        };
+        final cred = '${Uri.encodeComponent(v('user'))}:${Uri.encodeComponent(v('password'))}';
+        return 'slowdns://$cred@$hostPart:${c.port}?${query(q)}#$name';
     }
     return null;
   }

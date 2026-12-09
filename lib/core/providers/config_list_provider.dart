@@ -145,10 +145,25 @@ final selectedIdProvider = StateNotifierProvider<SelectedNotifier, String?>(
   (ref) => SelectedNotifier(ref.watch(prefsProvider)),
 );
 
-/// The selected profile, falling back to the first usable one.
+/// `auto:<group>` selection ("Otomatik — en hızlı"); null when a profile is chosen.
+final autoGroupProvider = Provider<String?>((ref) {
+  final id = ref.watch(selectedIdProvider);
+  return (id != null && id.startsWith('auto:')) ? id.substring(5) : null;
+});
+
+/// The selected profile, falling back to the first usable one. With automatic
+/// selection this is the fastest tested profile of the group.
 final selectedConfigProvider = Provider<VpnConfig?>((ref) {
   final list = ref.watch(configListProvider);
   final id = ref.watch(selectedIdProvider);
+  final auto = ref.watch(autoGroupProvider);
+  if (auto != null) {
+    final pool = list.where((c) => c.info.ready && (auto == '*' || c.group == auto)).toList();
+    final tested = pool.where((c) => (c.lastPing ?? -1) >= 0).toList()
+      ..sort((a, b) => a.lastPing!.compareTo(b.lastPing!));
+    if (tested.isNotEmpty) return tested.first;
+    if (pool.isNotEmpty) return pool.first;
+  }
   for (final c in list) {
     if (c.id == id) return c;
   }

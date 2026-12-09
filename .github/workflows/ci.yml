@@ -74,7 +74,7 @@ jobs:
       - name: playwright
         run: |
           pip install playwright pillow
-          python -m playwright install --with-deps chromium
+          for i in 1 2 3; do python -m playwright install --with-deps chromium && break; echo "retry $i"; sleep 20; done
       - name: screenshots
         run: python tool/shots.py build/web shots
       - name: publish to ci-shots branch

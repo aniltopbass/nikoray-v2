@@ -106,6 +106,22 @@ object XrayManager {
 
     fun isRunning() = running
 
+    /** Real delay (ms) of a profile without connecting (libv2ray measureOutboundDelay), -1 on failure. */
+    fun measureDelay(
+        testConfig: String,
+        url: String,
+    ): Long {
+        if (!isLibraryPresent()) return -1
+        return try {
+            val lib = Class.forName("libv2ray.Libv2ray")
+            val m = lib.methods.firstOrNull { it.name == "measureOutboundDelay" && it.parameterTypes.size == 2 } ?: return -1
+            (m.invoke(null, testConfig, url) as? Number)?.toLong() ?: -1
+        } catch (e: Exception) {
+            Log.d(TAG, "measureDelay failed: ${unwrap(e)}")
+            -1
+        }
+    }
+
     private fun unwrap(e: Throwable): String {
         var t: Throwable = e
         while (t is InvocationTargetException && t.cause != null) t = t.cause!!

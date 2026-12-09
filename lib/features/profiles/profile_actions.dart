@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -11,7 +14,10 @@ import '../../core/parsers/share_link.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/subscription_provider.dart';
 import '../../core/services/backup.dart';
+import '../../core/services/locked_profiles.dart';
+import '../../core/services/vpn_channel.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
 import '../../shared/ui/components.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -24,6 +30,16 @@ Future<void> importFromText(BuildContext context, WidgetRef ref, String? text) a
   final t = (text ?? '').trim();
   if (t.isEmpty) {
     nkToast(context, 'Pano boş', error: true);
+    return;
+  }
+  if (LockedProfiles.isLockedFile(t)) {
+    try {
+      final list = await LockedProfiles.open(t);
+      final added = ref.read(configListProvider.notifier).addAll(list);
+      if (context.mounted) nkToast(context, '$added kilitli profil eklendi');
+    } on FormatException catch (e) {
+      if (context.mounted) nkToast(context, e.message, error: true);
+    }
     return;
   }
   final isUrl = RegExp(r'^https?://\S+$').hasMatch(t);
@@ -107,14 +123,18 @@ Future<void> showAddSheet(BuildContext context, WidgetRef ref) {
           padding: const EdgeInsets.fromLTRB(NkSpace.xl, 0, NkSpace.xl, NkSpace.sm),
           child: Text('Profil ekle', style: NkText.title),
         ),
-        item(Icons.content_paste_rounded, 'Panodan içe aktar', 'vmess, vless, trojan, ss, socks, wireguard bağlantıları',
+        item(Icons.content_paste_rounded, 'Panodan içe aktar', 'vless, vmess, trojan, ss, ssh, hysteria2, tuic, wireguard…',
             () async {
           final data = await Clipboard.getData(Clipboard.kTextPlain);
           if (context.mounted) await importFromText(context, ref, data?.text);
         }),
+        item(Icons.qr_code_scanner_rounded, 'QR kod tara', 'Kamera veya galeriden', () async {
+          final v = await context.push<String>('/scan');
+          if (v != null && context.mounted) await importFromText(context, ref, v);
+        }),
         item(Icons.cloud_download_outlined, 'Abonelik ekle', '3x-ui, Marzban ve benzeri panellerin abonelik adresi',
             () => addSubscriptionFlow(context, ref)),
-        item(Icons.file_open_outlined, 'Dosyadan içe aktar', 'Bağlantı listesi içeren .txt dosyası', () async {
+        item(Icons.file_open_outlined, 'Dosyadan içe aktar', '.txt bağlantı listesi, .nkr kilitli dosya, Clash / sing-box', () async {
           final text = await Backup.pickText();
           if (text != null && context.mounted) await importFromText(context, ref, text);
         }),
@@ -214,7 +234,7 @@ class _ProtocolCard extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 Future<void> showShareSheet(BuildContext context, VpnConfig c) {
-  final link = ShareLink.toLink(c);
+  final link = LockedProfiles.isLocked(c) ? null : ShareLink.toLink(c);
   return nkSheet(context, scroll: true, builder: (_) {
     return SafeArea(
       child: SingleChildScrollView(
@@ -274,4 +294,84 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
 
 /// Copies or shares many profiles as newline-separated links.
 String linksFor(Iterable<VpnConfig> configs) =>
-    configs.map(ShareLink.toLink).whereType<String>().join('\n');
+    configs.where((c) => !LockedProfiles.isLocked(c)).map(ShareLink.toLink).whereType<String>().join('\n');
+
+/// Creates a locked .nkr file from [configs] (expiry, device binding, note) and shares it.
+Future<void> exportLockedFlow(BuildContext context, List<VpnConfig> configs) async {
+  final usable = configs.where((c) => !LockedProfiles.isLocked(c)).toList();
+  if (usable.isEmpty) {
+    nkToast(context, 'Kilitli profiller yeniden kilitlenemez', error: true);
+    return;
+  }
+  DateTime? expire = DateTime.now().add(const Duration(days: 30));
+  final hwids = TextEditingController();
+  final note = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: Text('${usable.length} profil kilitlenecek'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Alan kişi sunucu bilgilerini göremez, düzenleyemez ve paylaşamaz.', style: NkText.caption),
+            const SizedBox(height: NkSpace.lg),
+            NkSegmented<int>(
+              value: expire == null ? 0 : 1,
+              items: const {0: 'Süresiz', 1: 'Son tarihli'},
+              onChanged: (v) => setLocal(() => expire = v == 0 ? null : DateTime.now().add(const Duration(days: 30))),
+            ),
+            if (expire != null) ...[
+              const SizedBox(height: NkSpace.sm),
+              NkTile(
+                icon: Icons.event_rounded,
+                title: 'Son kullanma: ${Fmt.date(expire!)}',
+                onTap: () async {
+                  final d = await showDatePicker(
+                    context: ctx,
+                    initialDate: expire!,
+                    firstDate: DateTime.now(),
+                    lastDate: DateTime.now().add(const Duration(days: 3650)),
+                  );
+                  if (d != null) setLocal(() => expire = DateTime(d.year, d.month, d.day, 23, 59));
+                },
+              ),
+            ],
+            const SizedBox(height: NkSpace.md),
+            NkField(
+              label: 'HWID listesi (isteğe bağlı)',
+              controller: hwids,
+              mono: true,
+              maxLines: 3,
+              helper: 'Her satıra bir HWID. Boşsa her cihazda açılır.',
+            ),
+            NkField(label: 'Not (isteğe bağlı)', controller: note),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              style: TextButton.styleFrom(foregroundColor: NkColors.text2),
+              child: const Text('Vazgeç')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oluştur')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return;
+  final text = await LockedProfiles.create(
+    usable,
+    expire: expire,
+    hwids: hwids.text.split(RegExp(r'[\s,;]+')),
+    note: note.text.trim(),
+  );
+  final dir = await getTemporaryDirectory();
+  final f = File('${dir.path}/nikoray-${DateTime.now().millisecondsSinceEpoch ~/ 1000}.nkr');
+  await f.writeAsString(text);
+  await Share.shareXFiles([XFile(f.path)], subject: 'NikoRay kilitli profil');
+}
+
+/// Adds the device HWID to the clipboard (used when asking a provider for a locked file).
+Future<void> copyHwid(BuildContext context) async {
+  final h = await VpnChannel.hwid();
+  if (context.mounted) await nkCopy(context, h, label: 'HWID');
+}

@@ -24,6 +24,7 @@ class _ServerPicker extends ConsumerWidget {
     final configs = ref.watch(configListProvider).where((c) => c.info.ready).toList();
     final subs = ref.watch(subscriptionProvider);
     final selected = ref.watch(selectedConfigProvider);
+    final auto = ref.watch(autoGroupProvider);
     final testing = ref.watch(latencyTesterProvider);
 
     final groups = <String, List<VpnConfig>>{};
@@ -69,16 +70,35 @@ class _ServerPicker extends ConsumerWidget {
                     controller: scroll,
                     padding: const EdgeInsets.fromLTRB(NkSpace.lg, 0, NkSpace.lg, NkSpace.xxl),
                     children: [
+                      _AutoTile(
+                        title: 'Otomatik · en hızlı sunucu',
+                        subtitle: 'Bağlanırken tüm profiller test edilir',
+                        selected: auto == '*',
+                        onTap: () {
+                          ref.read(selectedIdProvider.notifier).select('auto:*');
+                          Navigator.pop(context);
+                        },
+                      ),
                       for (final g in groups.entries) ...[
                         Padding(
                           padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.md, 0, NkSpace.sm),
                           child: Text('${groupName(g.key).toUpperCase()}  ·  ${g.value.length}',
                               style: NkText.overline),
                         ),
+                        if (g.value.length > 1)
+                          _AutoTile(
+                            title: 'Otomatik · ${groupName(g.key)}',
+                            subtitle: 'Bu gruptaki en hızlı sunucu',
+                            selected: auto == g.key,
+                            onTap: () {
+                              ref.read(selectedIdProvider.notifier).select('auto:${g.key}');
+                              Navigator.pop(context);
+                            },
+                          ),
                         for (final c in g.value)
                           ProfileTile(
                             config: c,
-                            selected: c.id == selected?.id,
+                            selected: auto == null && c.id == selected?.id,
                             testing: testing.contains(c.id),
                             onTap: () {
                               ref.read(selectedIdProvider.notifier).select(c.id);
@@ -96,6 +116,47 @@ class _ServerPicker extends ConsumerWidget {
                   ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AutoTile extends StatelessWidget {
+  const _AutoTile({required this.title, required this.subtitle, required this.selected, required this.onTap});
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: NkSpace.sm),
+      child: Material(
+        color: selected ? NkColors.accentSoft(.07) : NkColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(NkRadius.lg),
+          side: BorderSide(
+              color: selected ? NkColors.accent.withValues(alpha: .65) : NkColors.border, width: selected ? 1.4 : 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(NkRadius.lg),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(NkSpace.md + 2),
+            child: Row(children: [
+              const NkIconBox(Icons.bolt_rounded, color: NkColors.accent, size: 32),
+              const SizedBox(width: NkSpace.md),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title, style: NkText.bodyStrong),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: NkText.caption),
+                ]),
+              ),
+            ]),
+          ),
+        ),
       ),
     );
   }

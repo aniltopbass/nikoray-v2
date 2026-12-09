@@ -14,6 +14,8 @@ class ProtocolInfo {
     this.hasTransport = true,
     this.scheme,
     this.defaultPort = 443,
+    this.pingable = true,
+    this.engine = 'xray',
   });
 
   final String id;
@@ -25,6 +27,12 @@ class ProtocolInfo {
   final bool hasTransport;
   final String? scheme;
   final int defaultPort;
+
+  /// TCP latency test makes sense (false for UDP / DNS based tunnels).
+  final bool pingable;
+
+  /// xray · nikotunnel · sing-box
+  final String engine;
 
   static const vmess = ProtocolInfo(
       id: 'vmess', label: 'VMess', short: 'VMESS', scheme: 'vmess',
@@ -52,36 +60,39 @@ class ProtocolInfo {
       description: 'Xray WireGuard çıkışı', color: Color(0xFFFB923C), ready: true,
       hasTransport: false, defaultPort: 51820);
 
-  // Need a second engine (SSH / DNSTT / Hysteria / sing-box) — roadmap.
+  // Second engines: nikotunnel (Go, SSH family) and sing-box.
   static const ssh = ProtocolInfo(
-      id: 'ssh', label: 'SSH', short: 'SSH', description: 'SSH + Payload / SSL / WebSocket',
-      color: Color(0xFFFACC15), ready: false, hasTransport: false, defaultPort: 22);
+      id: 'ssh', label: 'SSH', short: 'SSH', scheme: 'ssh',
+      description: 'Doğrudan · Payload · SSL · WebSocket', color: Color(0xFFFACC15), ready: true,
+      hasTransport: false, defaultPort: 22, engine: 'nikotunnel');
   static const slowdns = ProtocolInfo(
-      id: 'slowdns', label: 'SlowDNS (DNSTT)', short: 'DNS', description: 'DNS tüneli',
-      color: Color(0xFF2DD4BF), ready: false, hasTransport: false, defaultPort: 53);
+      id: 'slowdns', label: 'SlowDNS', short: 'DNS', scheme: 'slowdns', description: 'DNSTT + SSH (UDP / DoH / DoT)',
+      color: Color(0xFF2DD4BF), ready: true, hasTransport: false, defaultPort: 22, pingable: false,
+      engine: 'nikotunnel');
   static const udpCustom = ProtocolInfo(
-      id: 'udp-custom', label: 'UDP Custom', short: 'UDP', description: 'UDP tabanlı SSH',
-      color: Color(0xFFA3E635), ready: false, hasTransport: false, defaultPort: 36712);
+      id: 'udp-custom', label: 'UDP Custom', short: 'UDP', scheme: 'hysteria',
+      description: 'Hysteria v1 tabanlı UDP sunucular', color: Color(0xFFA3E635), ready: true,
+      hasTransport: false, defaultPort: 36712, pingable: false, engine: 'sing-box');
   static const hysteria2 = ProtocolInfo(
       id: 'hysteria2', label: 'Hysteria2', short: 'HY2', scheme: 'hysteria2',
-      description: 'QUIC tabanlı hızlı tünel', color: Color(0xFFF472B6), ready: false,
-      hasTransport: false);
+      description: 'QUIC · port atlama · salamander', color: Color(0xFFF472B6), ready: true,
+      hasTransport: false, pingable: false, engine: 'sing-box');
   static const tuic = ProtocolInfo(
-      id: 'tuic', label: 'TUIC v5', short: 'TUIC', scheme: 'tuic', description: 'QUIC tabanlı',
-      color: Color(0xFFE879F9), ready: false, hasTransport: false);
+      id: 'tuic', label: 'TUIC v5', short: 'TUIC', scheme: 'tuic', description: 'QUIC tabanlı, BBR',
+      color: Color(0xFFE879F9), ready: true, hasTransport: false, pingable: false, engine: 'sing-box');
   static const psiphon = ProtocolInfo(
-      id: 'psiphon', label: 'Psiphon', short: 'PSI', description: 'Psiphon ağı',
+      id: 'psiphon', label: 'Psiphon', short: 'PSI', description: 'Psiphon ağ izni gerektirir',
       color: Color(0xFF38BDF8), ready: false, hasTransport: false);
   static const openvpn = ProtocolInfo(
-      id: 'openvpn', label: 'OpenVPN', short: 'OVPN', description: '.ovpn dosyaları',
+      id: 'openvpn', label: 'OpenVPN', short: 'OVPN', description: 'OpenVPN C çekirdeği gerektirir',
       color: Color(0xFFFDBA74), ready: false, hasTransport: false, defaultPort: 1194);
 
   static const all = [
-    vless, vmess, trojan, shadowsocks, wireguard, socks, http,
-    ssh, slowdns, udpCustom, hysteria2, tuic, psiphon, openvpn,
+    vless, vmess, trojan, shadowsocks, ssh, slowdns, udpCustom, hysteria2, tuic,
+    wireguard, socks, http, psiphon, openvpn,
   ];
 
-  static const _aliases = {'ss': 'shadowsocks', 'hy2': 'hysteria2', 'https': 'http', 'socks5': 'socks'};
+  static const _aliases = {'ss': 'shadowsocks', 'hy2': 'hysteria2', 'https': 'http', 'socks5': 'socks', 'hysteria': 'udp-custom'};
 
   static ProtocolInfo of(String id) {
     final key = _aliases[id] ?? id;

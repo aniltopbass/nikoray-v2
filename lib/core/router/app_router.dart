@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/about/about_screen.dart';
@@ -6,12 +9,17 @@ import '../../features/home/home_screen.dart';
 import '../../features/logs/logs_screen.dart';
 import '../../features/profiles/profile_editor_screen.dart';
 import '../../features/profiles/profiles_screen.dart';
+import '../../features/profiles/qr_scan_screen.dart';
 import '../../features/profiles/subscriptions_screen.dart';
 import '../../features/settings/settings_detail_screens.dart';
 import '../../features/settings/settings_screen.dart';
 import '../../features/tools/diagnostic_tools.dart';
 import '../../features/tools/network_tools.dart';
 import '../../features/tools/tools_screen.dart';
+import '../demo.dart';
+import '../providers/settings_provider.dart';
+import '../providers/subscription_provider.dart';
+import '../services/vpn_channel.dart';
 import '../theme/app_theme.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
@@ -26,7 +34,10 @@ final appRouter = GoRouter(
         StatefulShellBranch(routes: [
           GoRoute(
             path: '/',
-            builder: (c, s) => HomeScreen(demoConnect: s.uri.queryParameters['demo'] == 'connected'),
+            builder: (c, s) => HomeScreen(
+              demoConnect: s.uri.queryParameters['demo'] == 'connected',
+              demoSheet: s.uri.queryParameters['sheet'],
+            ),
           ),
         ]),
         StatefulShellBranch(routes: [
@@ -67,12 +78,49 @@ final appRouter = GoRouter(
     GoRoute(path: '/settings/rules', builder: (c, s) => const RoutingRulesScreen()),
     GoRoute(path: '/settings/dns', builder: (c, s) => const DnsSettingsScreen()),
     GoRoute(path: '/settings/fragment', builder: (c, s) => const FragmentSettingsScreen()),
+    GoRoute(path: '/settings/geo', builder: (c, s) => const GeoDataScreen()),
+    GoRoute(path: '/scan', builder: (c, s) => const QrScanScreen()),
   ],
 );
 
-class _MainShell extends StatelessWidget {
+class _MainShell extends ConsumerStatefulWidget {
   const _MainShell({required this.shell});
   final StatefulNavigationShell shell;
+
+  @override
+  ConsumerState<_MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<_MainShell> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    VpnChannel.setNativePrefs({'connectOnBoot': ref.read(settingsProvider).connectOnBoot}).catchError((_) {});
+    Future<void>.delayed(const Duration(seconds: 4), _autoUpdate);
+    _timer = Timer.periodic(const Duration(minutes: 30), (_) => _autoUpdate());
+  }
+
+  /// Refreshes subscriptions older than the configured interval.
+  Future<void> _autoUpdate() async {
+    if (kShots || !mounted) return;
+    final hours = ref.read(settingsProvider).subAutoUpdateHours;
+    if (hours <= 0) return;
+    final n = ref.read(subscriptionProvider.notifier);
+    for (final s in [...ref.read(subscriptionProvider)]) {
+      final age = s.updatedAt == null ? null : DateTime.now().difference(s.updatedAt!);
+      if (age == null || age.inHours >= hours) await n.refresh(s.id);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  StatefulNavigationShell get shell => widget.shell;
 
   static const _tabs = [
     (Icons.power_settings_new_rounded, Icons.power_settings_new_rounded, 'Bağlan'),

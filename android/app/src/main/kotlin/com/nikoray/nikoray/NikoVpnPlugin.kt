@@ -28,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import org.json.JSONObject
 import java.security.MessageDigest
 
 class NikoVpnPlugin :
@@ -122,6 +123,30 @@ class NikoVpnPlugin :
                 result.success(if (running) "connected" else "disconnected")
             }
             "getHwid" -> result.success(hwid())
+            "setNativePrefs" -> {
+                call.argument<Boolean>("connectOnBoot")?.let { NativePrefs.setConnectOnBoot(context, it) }
+                result.success(null)
+            }
+            "measureDelay" -> {
+                val config = call.argument<String>("config") ?: "{}"
+                val options = call.argument<String>("options") ?: "{}"
+                val url = call.argument<String>("url") ?: "https://www.gstatic.com/generate_204"
+                scope.launch {
+                    val ms =
+                        try {
+                            val j = JSONObject(config)
+                            val map = mutableMapOf<String, Any?>("host" to j.optString("host"), "port" to j.optInt("port", 443))
+                            j.optJSONObject("settings")?.let { st -> st.keys().forEach { k -> map[k] = st.get(k) } }
+                            val opt = JSONObject(options).put("geoAvailable", NikoVpnService.geoAvailable(context))
+                            XrayManager.initEnv(context.filesDir.absolutePath)
+                            XrayManager.measureDelay(XrayConfigBuilder.buildForTest(j.optString("protocol"), map, opt), url)
+                        } catch (e: Exception) {
+                            Log.d(TAG, "measureDelay: ${e.message}")
+                            -1L
+                        }
+                    withContext(Dispatchers.Main) { result.success(ms) }
+                }
+            }
             "getInstalledApps" ->
                 scope.launch {
                     val apps =
@@ -198,6 +223,7 @@ class NikoVpnPlugin :
                 putExtra(NikoVpnService.EXTRA_OPTIONS, options)
             }
         context.startForegroundService(intent)
+        NativePrefs.saveLast(context, config, options)
         Log.i(TAG, "VPN service start requested")
     }
 

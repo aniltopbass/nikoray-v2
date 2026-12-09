@@ -74,6 +74,23 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Sistemde “Her zaman açık VPN” ve “VPN olmadan bağlantıları engelle”',
               onTap: VpnChannel.openVpnSettings,
             ),
+            NkSwitchTile(
+              icon: Icons.play_circle_outline_rounded,
+              title: 'Açılışta otomatik bağlan',
+              subtitle: 'Telefon açıldığında son profile bağlanır',
+              value: s.connectOnBoot,
+              onChanged: (v) {
+                set((x) => x.copyWith(connectOnBoot: v));
+                VpnChannel.setNativePrefs({'connectOnBoot': v});
+              },
+            ),
+            NkValueTile(
+              icon: Icons.speed_rounded,
+              title: 'Gecikme testi',
+              value: s.latencyMode == 'real' ? 'Gerçek (URL)' : 'TCP',
+              subtitle: 'Gerçek test, sunucu üzerinden adrese istek atar',
+              onTap: () => set((x) => x.copyWith(latencyMode: x.latencyMode == 'real' ? 'tcp' : 'real')),
+            ),
             NkValueTile(
               icon: Icons.timer_outlined,
               title: 'Gecikme testi adresi',
@@ -97,12 +114,43 @@ class SettingsScreen extends ConsumerWidget {
               value: '${s.directDomains.length + s.proxyDomains.length + s.blockDomains.length} kural',
               onTap: () => context.push('/settings/rules'),
             ),
+            NkValueTile(
+              icon: Icons.public_rounded,
+              title: 'Geo verileri',
+              value: 'geoip / geosite',
+              onTap: () => context.push('/settings/geo'),
+            ),
             NkSwitchTile(
               icon: Icons.lan_outlined,
               title: 'Yerel ağı atla',
               subtitle: '192.168.x.x, 10.x.x.x gibi adresler doğrudan gider',
               value: s.bypassLan,
               onChanged: (v) => set((x) => x.copyWith(bypassLan: v)),
+            ),
+          ]),
+          NkSection(title: 'Abonelik', children: [
+            NkValueTile(
+              icon: Icons.update_rounded,
+              title: 'Otomatik güncelleme',
+              value: s.subAutoUpdateHours == 0 ? 'Kapalı' : '${s.subAutoUpdateHours} saatte bir',
+              onTap: () async {
+                final v = await nkSheet<int>(context, builder: (ctx) {
+                  return SafeArea(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final h in const [0, 3, 6, 12, 24])
+                        ListTile(
+                          title: Text(h == 0 ? 'Kapalı' : '$h saatte bir'),
+                          trailing: h == s.subAutoUpdateHours
+                              ? const Icon(Icons.check_rounded, color: NkColors.accent)
+                              : null,
+                          onTap: () => Navigator.pop(ctx, h),
+                        ),
+                      const SizedBox(height: NkSpace.md),
+                    ]),
+                  );
+                });
+                if (v != null) set((x) => x.copyWith(subAutoUpdateHours: v));
+              },
             ),
           ]),
           NkSection(title: 'DNS', children: [

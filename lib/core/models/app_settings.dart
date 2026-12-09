@@ -26,6 +26,11 @@ class AppSettings {
     this.logLevel = 'warning',
     this.testUrl = 'https://www.gstatic.com/generate_204',
     this.sniOverride = '',
+    this.latencyMode = 'real',
+    this.blockAds = false,
+    this.directTr = false,
+    this.subAutoUpdateHours = 12,
+    this.connectOnBoot = false,
   });
 
   final bool autoReconnect;
@@ -56,6 +61,13 @@ class AppSettings {
 
   /// HTTP Custom style global SNI: replaces the profile's SNI when set.
   final String sniOverride;
+
+  /// real (Xray URL test, like NekoBox) | tcp
+  final String latencyMode;
+  final bool blockAds;
+  final bool directTr;
+  final int subAutoUpdateHours;
+  final bool connectOnBoot;
 
   static List<String> splitList(String s) =>
       s.split(RegExp(r'[\s,;]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
@@ -91,6 +103,8 @@ class AppSettings {
           'socksPort': hotspotSocksPort,
         },
         'logLevel': logLevel,
+        'blockAds': blockAds,
+        'directTr': directTr,
       };
 
   AppSettings copyWith({
@@ -118,6 +132,11 @@ class AppSettings {
     String? logLevel,
     String? testUrl,
     String? sniOverride,
+    String? latencyMode,
+    bool? blockAds,
+    bool? directTr,
+    int? subAutoUpdateHours,
+    bool? connectOnBoot,
   }) =>
       AppSettings(
         autoReconnect: autoReconnect ?? this.autoReconnect,
@@ -144,6 +163,11 @@ class AppSettings {
         logLevel: logLevel ?? this.logLevel,
         testUrl: testUrl ?? this.testUrl,
         sniOverride: sniOverride ?? this.sniOverride,
+        latencyMode: latencyMode ?? this.latencyMode,
+        blockAds: blockAds ?? this.blockAds,
+        directTr: directTr ?? this.directTr,
+        subAutoUpdateHours: subAutoUpdateHours ?? this.subAutoUpdateHours,
+        connectOnBoot: connectOnBoot ?? this.connectOnBoot,
       );
 
   Map<String, dynamic> toJson() => {
@@ -171,6 +195,11 @@ class AppSettings {
         'logLevel': logLevel,
         'testUrl': testUrl,
         'sniOverride': sniOverride,
+        'latencyMode': latencyMode,
+        'blockAds': blockAds,
+        'directTr': directTr,
+        'subAutoUpdateHours': subAutoUpdateHours,
+        'connectOnBoot': connectOnBoot,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -202,6 +231,11 @@ class AppSettings {
       logLevel: j['logLevel'] as String? ?? d.logLevel,
       testUrl: j['testUrl'] as String? ?? d.testUrl,
       sniOverride: j['sniOverride'] as String? ?? d.sniOverride,
+      latencyMode: j['latencyMode'] as String? ?? d.latencyMode,
+      blockAds: j['blockAds'] as bool? ?? d.blockAds,
+      directTr: j['directTr'] as bool? ?? d.directTr,
+      subAutoUpdateHours: (j['subAutoUpdateHours'] as num?)?.toInt() ?? d.subAutoUpdateHours,
+      connectOnBoot: j['connectOnBoot'] as bool? ?? d.connectOnBoot,
     );
   }
 }

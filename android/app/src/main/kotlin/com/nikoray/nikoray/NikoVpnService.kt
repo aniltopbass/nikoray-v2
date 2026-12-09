@@ -33,6 +33,9 @@ class NikoVpnService : VpnService() {
         var onConnected: (() -> Unit)? = null
         var onDisconnected: (() -> Unit)? = null
         var onError: ((String) -> Unit)? = null
+
+        fun geoAvailable(ctx: android.content.Context) =
+            java.io.File(ctx.filesDir, "geoip.dat").exists() && java.io.File(ctx.filesDir, "geosite.dat").exists()
     }
 
     private var tunInterface: ParcelFileDescriptor? = null
@@ -71,6 +74,7 @@ class NikoVpnService : VpnService() {
                     } catch (_: Exception) {
                         JSONObject()
                     }
+                options.put("geoAvailable", geoAvailable(this))
                 startForeground(NOTIFICATION_ID, buildNotification("Bağlanıyor..."))
                 Thread({ startVpn() }, "nikovpn-start").start()
             }
@@ -172,6 +176,7 @@ class NikoVpnService : VpnService() {
             val nm = getSystemService(NotificationManager::class.java)
             nm.notify(NOTIFICATION_ID, buildNotification("Bağlı · ${profileName.ifEmpty { protocol.uppercase() }}"))
             onConnected?.invoke()
+            NativePrefs.refreshTile(this)
             Log.i("NikoVPN", "VPN tunnel up — protocol=$protocol")
         } catch (e: Exception) {
             Log.e("NikoVPN", "startVpn error: ${e.message}", e)
@@ -241,6 +246,7 @@ class NikoVpnService : VpnService() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             onDisconnected?.invoke()
+            NativePrefs.refreshTile(this)
             Log.i("NikoVPN", "VPN tunnel down")
         } catch (e: Exception) {
             Log.e("NikoVPN", "stopVpn error: ${e.message}")

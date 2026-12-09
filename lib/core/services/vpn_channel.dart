@@ -55,6 +55,30 @@ abstract final class VpnChannel {
 
   static Future<void> disconnect() => _method.invokeMethod('disconnect');
 
+  static String _configJson(VpnConfig c) => jsonEncode({
+        'name': c.name,
+        'protocol': c.protocol,
+        'host': c.host,
+        'port': c.port,
+        'settings': c.settings,
+      });
+
+  /// Real delay through the profile using a temporary Xray instance (no VPN needed).
+  static Future<int> measureDelay(VpnConfig c, Map<String, dynamic> options, String url) async {
+    if (!isSupported) return -1;
+    final ms = await _method.invokeMethod<num>('measureDelay', {
+      'config': _configJson(c),
+      'options': jsonEncode(options),
+      'url': url,
+    });
+    return ms?.toInt() ?? -1;
+  }
+
+  /// Settings the native side needs while the app is closed (tile, boot).
+  static Future<void> setNativePrefs(Map<String, dynamic> prefs) async {
+    if (isSupported) await _method.invokeMethod('setNativePrefs', prefs);
+  }
+
   static Future<String> getStatus() async =>
       await _method.invokeMethod<String>('getStatus') ?? 'disconnected';
 

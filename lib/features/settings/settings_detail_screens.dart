@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/app_settings.dart';
 import '../../core/providers/settings_provider.dart';
+import '../../core/services/geo_data.dart';
 import '../../core/services/vpn_channel.dart';
+import '../../core/utils/format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/ui/components.dart';
 
@@ -207,9 +209,12 @@ class _RoutingRulesState extends ConsumerState<RoutingRulesScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, NkSpace.xxl),
         children: [
+          const _RulePresets(),
+          const SizedBox(height: NkSpace.lg),
           Text(
             'Her satıra bir kural. Biçimler: example.com (alt alan adlarıyla), full:www.example.com, '
-            'keyword:reklam, regexp:^ads\\. veya 1.2.3.0/24. Öncelik: Engelle → Doğrudan → Proxy.',
+            'keyword:reklam, regexp:^ads\\., 1.2.3.0/24, geosite:netflix, geoip:tr (geo verileri gerekir). '
+            'Öncelik: Engelle → Doğrudan → Proxy.',
             style: NkText.caption,
           ),
           const SizedBox(height: NkSpace.lg),
@@ -388,6 +393,121 @@ class _FragmentState extends ConsumerState<FragmentSettingsScreen> {
           ),
           const SizedBox(height: NkSpace.xl),
           NkPillButton(label: 'KAYDET', icon: Icons.check_rounded, onPressed: _save),
+        ],
+      ),
+    );
+  }
+}
+
+class _RulePresets extends ConsumerWidget {
+  const _RulePresets();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(settingsProvider);
+    final n = ref.read(settingsProvider.notifier);
+    return Card(
+      child: Column(children: [
+        NkSwitchTile(
+          icon: Icons.block_rounded,
+          iconColor: NkColors.danger,
+          title: 'Reklamları engelle',
+          subtitle: 'geosite:category-ads-all (geo verileri gerekir)',
+          value: s.blockAds,
+          onChanged: (v) => n.update((x) => x.copyWith(blockAds: v)),
+        ),
+        NkSwitchTile(
+          icon: Icons.flag_outlined,
+          iconColor: NkColors.success,
+          title: 'Türkiye sitelerini doğrudan bağla',
+          subtitle: '.tr alan adları ve Türkiye IP’leri (geoip:tr) VPN dışı',
+          value: s.directTr,
+          onChanged: (v) => n.update((x) => x.copyWith(directTr: v)),
+        ),
+      ]),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Geo data (geoip.dat / geosite.dat)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class GeoDataScreen extends StatefulWidget {
+  const GeoDataScreen({super.key});
+  @override
+  State<GeoDataScreen> createState() => _GeoDataState();
+}
+
+class _GeoDataState extends State<GeoDataScreen> {
+  GeoStatus? _status;
+  double? _progress;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final st = await GeoData.status();
+    if (mounted) setState(() => _status = st);
+  }
+
+  Future<void> _download() async {
+    setState(() => _progress = 0);
+    try {
+      await for (final p in GeoData.download()) {
+        if (mounted) setState(() => _progress = p);
+      }
+      if (mounted) nkToast(context, 'Geo verileri güncellendi');
+    } catch (e) {
+      if (mounted) nkToast(context, 'İndirilemedi: $e', error: true);
+    }
+    if (mounted) setState(() => _progress = null);
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = _status;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Geo verileri')),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: NkSpace.xxl),
+        children: [
+          NkSection(children: [
+            NkTile(
+              icon: st?.ready == true ? Icons.check_circle_outline_rounded : Icons.cloud_off_outlined,
+              iconColor: st?.ready == true ? NkColors.success : NkColors.text3,
+              title: st == null ? 'Denetleniyor…' : (st.ready ? 'Yüklü' : 'Yüklü değil'),
+              subtitle: st?.ready == true
+                  ? '${Fmt.bytes(st!.bytes)} · güncellendi ${Fmt.ago(st.updatedAt)}'
+                  : 'Ülke ve kategori kuralları için gereklidir',
+            ),
+          ]),
+          if (_progress != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: NkSpace.lg, vertical: NkSpace.sm),
+              child: LinearProgressIndicator(value: _progress, minHeight: 4),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(NkSpace.lg),
+            child: NkPillButton(
+              label: st?.ready == true ? 'GÜNCELLE' : 'İNDİR',
+              icon: Icons.download_rounded,
+              busy: _progress != null,
+              onPressed: _download,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: NkSpace.xl),
+            child: Text(
+              'Loyalsoldier/v2ray-rules-dat kaynağından yaklaşık 25 MB indirilir. Sonrasında kurallarda '
+              'geoip:tr, geoip:ir, geosite:category-ads-all, geosite:netflix gibi değerler kullanılabilir.',
+              style: NkText.caption.copyWith(color: NkColors.text3),
+            ),
+          ),
         ],
       ),
     );

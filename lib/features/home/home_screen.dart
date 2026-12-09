@@ -8,6 +8,7 @@ import '../../core/models/vpn_config.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/connection_provider.dart';
 import '../../core/providers/settings_provider.dart';
+import '../../core/services/locked_profiles.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../shared/ui/components.dart';
@@ -16,10 +17,11 @@ import '../profiles/server_picker.dart';
 import 'status_ring.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key, this.demoConnect = false});
+  const HomeScreen({super.key, this.demoConnect = false, this.demoSheet});
 
   /// Screenshot builds only: connect on open to render the connected state.
   final bool demoConnect;
+  final String? demoSheet;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -29,6 +31,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    if (kShots && widget.demoSheet == 'servers') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => showServerPicker(context));
+    }
     if (kShots && widget.demoConnect) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final c = ref.read(selectedConfigProvider);
@@ -40,6 +45,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _toggle() {
     final cfg = ref.read(selectedConfigProvider);
     final st = ref.read(connectionProvider);
+    final auto = ref.read(autoGroupProvider);
+    if (auto != null && !st.isConnected && !st.isBusy && cfg != null) {
+      ref.read(connectionProvider.notifier).connectBest(auto);
+      return;
+    }
     if (cfg == null && !st.isConnected) {
       nkToast(context, 'Önce bir profil ekleyin', error: true);
       context.go('/profiles');
@@ -107,7 +117,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 overflow: TextOverflow.ellipsis),
           ],
           const SizedBox(height: NkSpace.xl),
-          _ServerCard(config: cfg, onTap: () => showServerPicker(context)),
+          _ServerCard(
+            config: cfg,
+            auto: ref.watch(autoGroupProvider) != null,
+            onTap: () => showServerPicker(context),
+          ),
           const SizedBox(height: NkSpace.md),
           NkPillButton(
             label: btnLabel,
@@ -139,9 +153,10 @@ class _Wordmark extends StatelessWidget {
 }
 
 class _ServerCard extends StatelessWidget {
-  const _ServerCard({required this.config, required this.onTap});
+  const _ServerCard({required this.config, required this.onTap, this.auto = false});
   final VpnConfig? config;
   final VoidCallback onTap;
+  final bool auto;
 
   @override
   Widget build(BuildContext context) {
@@ -167,16 +182,22 @@ class _ServerCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(children: [
+                            if (auto) ...[
+                              const NkBadge('OTO', color: NkColors.accent),
+                              const SizedBox(width: 6),
+                            ],
                             ProtocolBadge(c),
                             const SizedBox(width: NkSpace.sm),
                             Expanded(
-                              child: Text(c.name,
+                              child: Text(auto ? 'En hızlı · ${c.name}' : c.name,
                                   style: NkText.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
                             ),
                           ]),
                           const SizedBox(height: 6),
                           Text(
-                            [c.host, if (c.transportSummary.isNotEmpty) c.transportSummary].join('  ·  '),
+                            LockedProfiles.isLocked(c)
+                                ? 'Kilitli profil'
+                                : [c.host, if (c.transportSummary.isNotEmpty) c.transportSummary].join('  ·  '),
                             style: NkText.caption.copyWith(color: NkColors.text3),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

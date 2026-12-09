@@ -13,17 +13,32 @@ import '../providers/config_list_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
 import '../utils/format.dart';
+import 'locked_profiles.dart';
 
 /// Full backup / restore of profiles, subscriptions and settings as JSON.
 abstract final class Backup {
   static const _format = 'nikoray-backup';
 
-  static String encode(WidgetRef ref) {
+  static Future<String> encode(WidgetRef ref) async {
+    final all = ref.read(configListProvider);
+    // Locked profiles stay encrypted inside the backup (one blob each, keeping expiry).
+    final locked = <Map<String, dynamic>>[];
+    for (final c in all.where(LockedProfiles.isLocked)) {
+      final plain = c.copyWith(settings: {...c.settings}
+        ..remove(LockedProfiles.kLocked)
+        ..remove(LockedProfiles.kExpire));
+      locked.add({
+        'group': c.group,
+        'file': await LockedProfiles.create([plain],
+            expire: LockedProfiles.expiry(c), note: '${c.settings[LockedProfiles.kNote] ?? ''}'),
+      });
+    }
     final data = {
       'format': _format,
-      'version': 2,
+      'version': 3,
       'createdAt': DateTime.now().toIso8601String(),
-      'configs': ref.read(configListProvider).map((c) => c.toJson()).toList(),
+      'configs': all.where((c) => !LockedProfiles.isLocked(c)).map((c) => c.toJson()).toList(),
+      'locked': locked,
       'subscriptions': ref.read(subscriptionProvider).map((s) => s.toJson()).toList(),
       'settings': ref.read(settingsProvider).toJson(),
       'selected': ref.read(selectedIdProvider),
@@ -36,7 +51,7 @@ abstract final class Backup {
     final now = DateTime.now();
     final stamp = Fmt.date(now).split('.').reversed.join();
     final file = File('${dir.path}/nikoray-yedek-$stamp.json');
-    await file.writeAsString(encode(ref));
+    await file.writeAsString(await encode(ref));
     await Share.shareXFiles([XFile(file.path, mimeType: 'application/json')], subject: 'NikoRay yedeği');
   }
 
@@ -52,6 +67,14 @@ abstract final class Backup {
     final configs = (j['configs'] as List? ?? const [])
         .map((e) => VpnConfig.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
+    for (final l in (j['locked'] as List? ?? const [])) {
+      try {
+        final m = Map<String, dynamic>.from(l as Map);
+        configs.addAll(await LockedProfiles.open('${m['file']}', group: '${m['group'] ?? kLocalGroup}'));
+      } catch (_) {
+        // expired or damaged entries are skipped
+      }
+    }
     final subs = (j['subscriptions'] as List? ?? const [])
         .map((e) => Subscription.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();

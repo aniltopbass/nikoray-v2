@@ -16,6 +16,7 @@ object XrayConfigBuilder {
     private const val TAG_BLOCK = "block"
     private const val TAG_DNS = "dns-out"
     private const val TAG_FRAGMENT = "fragment"
+    private const val TAG_CHAIN = "chain-front"
 
     private val PRIVATE_CIDRS =
         listOf(
@@ -52,8 +53,20 @@ object XrayConfigBuilder {
         outbounds.put(JSONObject().put("tag", TAG_BLOCK).put("protocol", "blackhole"))
         outbounds.put(JSONObject().put("tag", TAG_DNS).put("protocol", "dns"))
 
+        // Proxy chain: reach the server through another profile first (NekoBox "detour").
+        var dialTarget: JSONObject = proxy
+        opt.optJSONObject("chain")?.let { ch ->
+            val chainProto = normalizeProtocol(ch.optString("protocol"))
+            val chainSettings = mutableMapOf<String, Any?>("host" to ch.optString("host"), "port" to ch.optInt("port", 443))
+            ch.optJSONObject("settings")?.let { cs -> cs.keys().forEach { k -> chainSettings[k] = cs.get(k) } }
+            val front = outbound(chainProto, chainSettings).put("tag", TAG_CHAIN)
+            outbounds.put(front)
+            sockopt(proxy).put("dialerProxy", TAG_CHAIN)
+            dialTarget = front
+        }
+
         val frag = opt.optJSONObject("fragment")
-        if (frag != null && frag.optBoolean("enabled") && p != "wireguard") {
+        if (frag != null && frag.optBoolean("enabled") && normalizeProtocol(dialTarget.optString("protocol")) != "wireguard") {
             outbounds.put(
                 JSONObject()
                     .put("tag", TAG_FRAGMENT)
@@ -69,9 +82,7 @@ object XrayConfigBuilder {
                         ),
                     ),
             )
-            val stream = proxy.optJSONObject("streamSettings") ?: JSONObject().also { proxy.put("streamSettings", it) }
-            val sockopt = stream.optJSONObject("sockopt") ?: JSONObject().also { stream.put("sockopt", it) }
-            sockopt.put("dialerProxy", TAG_FRAGMENT)
+            sockopt(dialTarget).put("dialerProxy", TAG_FRAGMENT)
         }
 
         val mux = opt.optJSONObject("mux")
@@ -104,9 +115,18 @@ object XrayConfigBuilder {
                 .put("network", "udp")
                 .put("outboundTag", TAG_DNS),
         )
-        addListRule(rules, opt.optJSONArray("blockDomains"), TAG_BLOCK)
-        addListRule(rules, opt.optJSONArray("directDomains"), TAG_DIRECT)
-        addListRule(rules, opt.optJSONArray("proxyDomains"), TAG_PROXY)
+        val geo = opt.optBoolean("geoAvailable")
+        if (opt.optBoolean("blockAds") && geo) {
+            rules.put(JSONObject().put("type", "field").put("domain", JSONArray().put("geosite:category-ads-all")).put("outboundTag", TAG_BLOCK))
+        }
+        addListRule(rules, opt.optJSONArray("blockDomains"), TAG_BLOCK, geo)
+        if (opt.optBoolean("directTr")) {
+            rules.put(JSONObject().put("type", "field").put("domain", JSONArray().put("regexp:\\.tr$")).put("outboundTag", TAG_DIRECT))
+            if (geo) rules.put(JSONObject().put("type", "field").put("ip", JSONArray().put("geoip:tr")).put("outboundTag", TAG_DIRECT))
+        }
+        addListRule(rules, opt.optJSONArray("directDomains"), TAG_DIRECT, geo)
+        addListRule(rules, opt.optJSONArray("proxyDomains"), TAG_PROXY, geo)
+        val ipRules = (0 until rules.length()).any { i -> rules.getJSONObject(i).has("ip") && i > 0 && !isPrivateRule(rules.getJSONObject(i)) }
         if (opt.optBoolean("bypassLan", true)) {
             rules.put(
                 JSONObject().put("type", "field").put("ip", JSONArray(PRIVATE_CIDRS)).put("outboundTag", TAG_DIRECT),
@@ -118,7 +138,7 @@ object XrayConfigBuilder {
             .put("dns", dns)
             .put("inbounds", inbounds)
             .put("outbounds", outbounds)
-            .put("routing", JSONObject().put("domainStrategy", "AsIs").put("rules", rules))
+            .put("routing", JSONObject().put("domainStrategy", if (ipRules) "IPIfNonMatch" else "AsIs").put("rules", rules))
             .toString()
     }
 
@@ -327,10 +347,30 @@ object XrayConfigBuilder {
 
     // ── rules ───────────────────────────────────────────────────────────────
 
+    private fun isPrivateRule(r: JSONObject) = r.optJSONArray("ip")?.optString(0) == PRIVATE_CIDRS[0]
+
+    private fun sockopt(outbound: JSONObject): JSONObject {
+        val stream = outbound.optJSONObject("streamSettings") ?: JSONObject().also { outbound.put("streamSettings", it) }
+        return stream.optJSONObject("sockopt") ?: JSONObject().also { stream.put("sockopt", it) }
+    }
+
+    /** Config for libv2ray measureOutboundDelay: no inbounds, no logging. */
+    fun buildForTest(
+        protocol: String,
+        s: Map<String, Any?>,
+        opt: JSONObject,
+    ): String {
+        val root = JSONObject(build(protocol, s, 0, 0, opt))
+        root.put("inbounds", JSONArray())
+        root.put("log", JSONObject().put("loglevel", "none"))
+        return root.toString()
+    }
+
     private fun addListRule(
         rules: JSONArray,
         list: JSONArray?,
         outboundTag: String,
+        geo: Boolean,
     ) {
         if (list == null || list.length() == 0) return
         val domains = JSONArray()
@@ -339,11 +379,15 @@ object XrayConfigBuilder {
             val raw = list.optString(i).trim()
             if (raw.isEmpty()) continue
             // geo* needs geoip.dat / geosite.dat which are not bundled
-            if (raw.startsWith("geosite:") || raw.startsWith("geoip:")) continue
+            if ((raw.startsWith("geosite:") || raw.startsWith("geoip:")) && !geo) continue
+            if (raw.startsWith("geoip:")) {
+                ips.put(raw)
+                continue
+            }
             when {
                 Regex("""^[0-9.]+(/\d+)?$""").matches(raw) || (raw.contains(':') && raw.contains('/') && !raw.contains("://")) -> ips.put(raw)
                 raw.startsWith("full:") || raw.startsWith("domain:") || raw.startsWith("keyword:") ||
-                    raw.startsWith("regexp:") -> domains.put(raw)
+                    raw.startsWith("regexp:") || raw.startsWith("geosite:") -> domains.put(raw)
                 else -> domains.put("domain:$raw")
             }
         }

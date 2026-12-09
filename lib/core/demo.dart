@@ -45,6 +45,9 @@ abstract final class Demo {
       c('d3', 'NL · Amsterdam', '203.0.113.51', 443, 'vmess', {'uuid': 'x', 'cipher': 'auto', ...ws}, subId, 84),
       c('d4', 'FI · Helsinki', '198.51.100.77', 8443, 'trojan', {'password': 'x', 'network': 'grpc', 'serviceName': 'grpc', 'tls': 'tls'}, subId, 132),
       c('d5', 'US · New York', '192.0.2.15', 443, 'vless', {'uuid': 'x', 'network': 'xhttp', 'path': '/x', 'tls': 'tls'}, subId, 412),
+      c('d8', 'SSH · WebSocket', 'ws.example.com', 80, 'ssh', {'user': 'u', 'password': 'p', 'sshMode': 'ws', 'payload': 'GET / HTTP/1.1[crlf]Host: bug.example.com[crlf]Upgrade: websocket[crlf][crlf]', 'udpgw': '127.0.0.1:7300'}, kLocalGroup, 64),
+      c('d9', 'Hysteria2 · Oyun', '198.51.100.90', 443, 'hysteria2', {'password': 'x', 'sni': 'hy.example.com'}, kLocalGroup, null),
+      c('d10', 'Satıcı · Premium', '198.51.100.120', 443, 'vless', {'uuid': 'x', ...ws, '_locked': true, '_expire': DateTime(2027, 1, 15).millisecondsSinceEpoch}, kLocalGroup, 92),
       c('d6', 'Yedek · SS', '192.0.2.80', 8388, 'shadowsocks', {'method': 'chacha20-ietf-poly1305', 'password': 'x'}, kLocalGroup, -1),
       c('d7', 'WireGuard · Ev', '192.0.2.99', 51820, 'wireguard', {'secretKey': 'x', 'publicKey': 'y', 'address': '10.7.0.2/32'}, kLocalGroup, null),
     ];

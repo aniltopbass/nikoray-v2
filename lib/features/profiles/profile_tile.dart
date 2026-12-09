@@ -3,6 +3,8 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 
 import '../../core/models/vpn_config.dart';
+import '../../core/services/locked_profiles.dart';
+import '../../core/utils/format.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/ui/components.dart';
 
@@ -65,10 +67,18 @@ class ProfileTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ready = config.info.ready;
-    final sub = [
-      '${config.host}:${config.port}',
-      if (config.transportSummary.isNotEmpty) config.transportSummary,
-    ].join('  ·  ');
+    final locked = LockedProfiles.isLocked(config);
+    final expire = LockedProfiles.expiry(config);
+    final expired = LockedProfiles.isExpired(config);
+    final sub = locked
+        ? [
+            'Kilitli profil',
+            if (expire != null) (expired ? 'süresi doldu' : 'bitiş ${Fmt.date(expire)}'),
+          ].join('  ·  ')
+        : [
+            '${config.host}:${config.port}',
+            if (config.transportSummary.isNotEmpty) config.transportSummary,
+          ].join('  ·  ');
 
     return AnimatedContainer(
       duration: NkMotion.fast,
@@ -109,6 +119,10 @@ class ProfileTile extends StatelessWidget {
                         Row(children: [
                           ProtocolBadge(config),
                           const SizedBox(width: NkSpace.sm),
+                          if (locked) ...[
+                            Icon(Icons.lock_rounded, size: 14, color: expired ? NkColors.danger : NkColors.accent),
+                            const SizedBox(width: 4),
+                          ],
                           Expanded(
                             child: Text(config.name,
                                 style: NkText.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -116,7 +130,7 @@ class ProfileTile extends StatelessWidget {
                         ]),
                         const SizedBox(height: 6),
                         Text(sub,
-                            style: NkText.caption.copyWith(color: NkColors.text3),
+                            style: NkText.caption.copyWith(color: expired ? NkColors.danger : NkColors.text3),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis),
                       ],
@@ -126,6 +140,8 @@ class ProfileTile extends StatelessWidget {
                 const SizedBox(width: NkSpace.sm),
                 if (!ready)
                   const NkBadge('YAKINDA', color: NkColors.text3)
+                else if (!config.info.pingable && config.lastPing == null && !testing)
+                  NkBadge(config.protocol == 'slowdns' ? 'DNS' : 'UDP', color: NkColors.text3)
                 else
                   LatencyLabel(ms: config.lastPing, testing: testing),
                 if (trailing != null) trailing! else const SizedBox(width: NkSpace.md),

@@ -8,6 +8,10 @@
 07-profil-duzenle|/profile/d2
 08-yeni-vless|/profile/new?protocol=vless
 09-abonelikler|/subscriptions
+09b-yeni-ssh|/profile/new?protocol=ssh
+09c-yeni-slowdns|/profile/new?protocol=slowdns
+09d-yeni-hysteria2|/profile/new?protocol=hysteria2
+09e-sunucu-sec|/?sheet=servers
 10-araclar|/tools
 11-host-denetleyici|/tools/host-checker
 12-ip-bilgisi|/tools/ip-info
@@ -20,4 +24,5 @@
 19-kurallar|/settings/rules
 20-dns|/settings/dns
 21-fragment|/settings/fragment
+21b-geo|/settings/geo
 22-hakkinda|/about

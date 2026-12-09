@@ -4,12 +4,30 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../demo.dart';
+import '../models/app_settings.dart';
 import '../models/vpn_config.dart';
+import '../services/locked_profiles.dart';
 import '../services/net_tools.dart';
 import '../services/vpn_channel.dart';
+import 'config_list_provider.dart';
+import 'latency_provider.dart';
 import 'settings_provider.dart';
 
 enum LogLevel { info, ok, warn, error }
+
+/// Options sent to the engine for [cfg]: user settings plus the chain (front) profile.
+Map<String, dynamic> nativeOptionsFor(AppSettings s, List<VpnConfig> all, VpnConfig cfg) {
+  final o = s.toNativeOptions();
+  final via = (cfg.settings['chainVia'] ?? '').toString();
+  if (via.isNotEmpty && cfg.info.engine == 'xray') {
+    for (final f in all) {
+      if (f.id == via && f.id != cfg.id && f.info.engine == 'xray') {
+        o['chain'] = {'protocol': f.protocol, 'host': f.host, 'port': f.port, 'settings': f.settings};
+      }
+    }
+  }
+  return o;
+}
 
 class LogEntry {
   const LogEntry(this.time, this.level, this.message);
@@ -130,6 +148,11 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
       state = state.copyWith(status: ConnectionStatus.error, lastError: '${config.info.label} desteklenmiyor');
       return;
     }
+    if (LockedProfiles.isExpired(config)) {
+      _log(LogLevel.error, 'Bu kilitli profilin kullanım süresi doldu.');
+      state = state.copyWith(status: ConnectionStatus.error, lastError: 'Profilin süresi doldu');
+      return;
+    }
     if (!isRetry) _retries = 0;
     _wantConnected = true;
     final settings = _ref.read(settingsProvider);
@@ -145,10 +168,15 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
       clearLatency: true,
     );
     _log(LogLevel.info, 'Bağlanılıyor: ${cfg.name}');
-    _log(LogLevel.info, '${cfg.info.label} → ${cfg.host}:${cfg.port}'
-        '${cfg.transportSummary.isEmpty ? '' : ' (${cfg.transportSummary})'}');
-    final sni = (cfg.settings['sni'] ?? '').toString();
-    if (sni.isNotEmpty) _log(LogLevel.info, 'SNI: $sni');
+    final locked = LockedProfiles.isLocked(cfg);
+    if (locked) {
+      _log(LogLevel.info, '${cfg.info.label} · kilitli profil');
+    } else {
+      _log(LogLevel.info, '${cfg.info.label} → ${cfg.host}:${cfg.port}'
+          '${cfg.transportSummary.isEmpty ? '' : ' (${cfg.transportSummary})'}');
+      final sni = (cfg.settings['sni'] ?? '').toString();
+      if (sni.isNotEmpty) _log(LogLevel.info, 'SNI: $sni');
+    }
     if (settings.fragment) _log(LogLevel.info, 'TLS fragment açık (${settings.fragmentLength} / ${settings.fragmentInterval} ms)');
     if (settings.mux) _log(LogLevel.info, 'Mux açık (eşzamanlılık ${settings.muxConcurrency})');
     if (settings.appMode != 'all') _log(LogLevel.info, 'Uygulama filtresi: ${settings.appModeLabel} (${settings.apps.length})');
@@ -159,7 +187,9 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
       return;
     }
     try {
-      await VpnChannel.connect(cfg, settings.toNativeOptions());
+      final options = nativeOptionsFor(settings, _ref.read(configListProvider), cfg);
+      if (options['chain'] != null) _log(LogLevel.info, 'Zincir: önce ön profil üzerinden bağlanılıyor');
+      await VpnChannel.connect(cfg, options);
       _connectTimeout?.cancel();
       _connectTimeout = Timer(const Duration(seconds: 25), () {
         if (state.status == ConnectionStatus.connecting) {
@@ -169,6 +199,27 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
     } catch (e) {
       _onError('VPN başlatılamadı: $e');
     }
+  }
+
+  /// "Otomatik (en hızlı)": test the group, then connect to the lowest latency profile.
+  Future<void> connectBest(String group) async {
+    final all = _ref.read(configListProvider);
+    final candidates = all
+        .where((c) => c.info.ready && (group == '*' || c.group == group) && !LockedProfiles.isExpired(c))
+        .toList();
+    if (candidates.isEmpty) {
+      _log(LogLevel.error, 'Otomatik seçim için uygun profil yok');
+      return;
+    }
+    state = state.copyWith(status: ConnectionStatus.connecting, clearError: true);
+    _log(LogLevel.info, 'En hızlı sunucu aranıyor (${candidates.length} profil)…');
+    await _ref.read(latencyTesterProvider.notifier).test(candidates);
+    final tested = _ref.read(configListProvider).where((c) => candidates.any((x) => x.id == c.id)).toList();
+    final ok = tested.where((c) => (c.lastPing ?? -1) >= 0).toList()
+      ..sort((a, b) => a.lastPing!.compareTo(b.lastPing!));
+    final best = ok.isNotEmpty ? ok.first : tested.first;
+    _log(LogLevel.ok, 'Seçildi: ${LockedProfiles.isLocked(best) ? best.name : '${best.name} (${best.lastPing ?? '?'} ms)'}');
+    await connect(best);
   }
 
   Future<void> disconnect() async {
@@ -220,7 +271,15 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
       case 'error':
         _onError(e['message'] as String? ?? 'Bilinmeyen hata');
       case 'log':
-        _log(LogLevel.info, e['message'] as String? ?? '');
+        // Engine logs can reveal server details; hide them for locked profiles.
+        final active = state.activeConfig;
+        if (active != null && LockedProfiles.isLocked(active)) return;
+        final msg = e['message'] as String? ?? '';
+        final lower = msg.toLowerCase();
+        final level = lower.contains('error') || lower.contains('hata') || lower.contains('failed')
+            ? LogLevel.warn
+            : LogLevel.info;
+        _log(level, msg);
       default:
         _onStats(
           (e['downloadSpeed'] as num?)?.toDouble() ?? 0,
@@ -234,6 +293,11 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
   void _onConnected() {
     _connectTimeout?.cancel();
     _retries = 0;
+    // Started outside the app (quick-settings tile / boot): adopt the selected profile.
+    if (state.activeConfig == null) {
+      _wantConnected = true;
+      state = state.copyWith(activeConfig: _ref.read(selectedConfigProvider));
+    }
     state = state.copyWith(
       status: ConnectionStatus.connected,
       uptime: Duration.zero,
