@@ -125,6 +125,8 @@ abstract final class AppTheme {
             )),
         hintStyle: const TextStyle(color: NkColors.text3, fontSize: 14),
         helperStyle: NkText.caption,
+        helperMaxLines: 3,
+        errorMaxLines: 3,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(NkRadius.md),
           borderSide: const BorderSide(color: NkColors.border),

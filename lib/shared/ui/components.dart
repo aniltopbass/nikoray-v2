@@ -772,7 +772,8 @@ class NkField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: NkSpace.md),
+      // top inset leaves room for the floating label under section headers
+      padding: const EdgeInsets.only(top: 6, bottom: NkSpace.md),
       child: TextFormField(
         controller: controller,
         keyboardType: keyboard,
@@ -910,7 +911,7 @@ class NkSelect extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: NkSpace.md),
+      padding: const EdgeInsets.only(top: 6, bottom: NkSpace.md),
       child: InkWell(
         borderRadius: BorderRadius.circular(NkRadius.md),
         onTap: () async {
