@@ -20,6 +20,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.10
           cache: true
       - run: flutter --version
       - run: flutter pub get
@@ -35,8 +36,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.10
           cache: true
       - run: flutter pub get
+      - name: enable web target (CI only)
+        run: flutter create . --platforms web --project-name nikoray
       - name: build web (screenshot mode)
         run: flutter build web --release --no-web-resources-cdn --dart-define=NK_SHOTS=true
       - uses: actions/setup-python@v5
@@ -68,6 +72,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.10
           cache: true
       - name: libv2ray.aar (2dust/AndroidLibXrayLite)
         run: |
