@@ -93,12 +93,13 @@ class _MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<_MainShell> {
   Timer? _timer;
+  Timer? _first;
 
   @override
   void initState() {
     super.initState();
     VpnChannel.setNativePrefs({'connectOnBoot': ref.read(settingsProvider).connectOnBoot}).catchError((_) {});
-    Future<void>.delayed(const Duration(seconds: 4), _autoUpdate);
+    _first = Timer(const Duration(seconds: 4), _autoUpdate);
     _timer = Timer.periodic(const Duration(minutes: 30), (_) => _autoUpdate());
   }
 
@@ -117,6 +118,7 @@ class _MainShellState extends ConsumerState<_MainShell> {
   @override
   void dispose() {
     _timer?.cancel();
+    _first?.cancel();
     super.dispose();
   }
 

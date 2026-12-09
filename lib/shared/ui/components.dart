@@ -586,6 +586,7 @@ class NkLine {
 /// Dropdown-like field that opens a bottom sheet of options.
 class NkSelect extends StatelessWidget {
   const NkSelect({
+    super.key,
     required this.label,
     required this.value,
     required this.options,
