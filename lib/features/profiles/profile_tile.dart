@@ -73,10 +73,7 @@ class ProfileTile extends StatelessWidget {
             'Kilitli profil',
             if (expire != null) (expired ? 'süresi doldu' : 'bitiş ${Fmt.date(expire)}'),
           ].join('  ·  ')
-        : [
-            if (config.transportSummary.isNotEmpty) config.transportSummary,
-            '${config.host}:${config.port}',
-          ].join('  ·  ');
+        : (config.transportSummary.isNotEmpty ? config.transportSummary : '${config.host}:${config.port}');
 
     final (code, fb) = NkFlag.forConfig(config);
     return NkGlass(

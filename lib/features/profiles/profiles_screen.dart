@@ -184,7 +184,11 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
         appBar: _multi ? _multiBar(visible) : _normalBar(visible, testing),
         floatingActionButton: _multi
             ? null
-            : NkFab(icon: Icons.add_rounded, label: 'Ekle', onPressed: () => showAddSheet(context, ref)),
+            : Padding(
+                // keep clear of the floating navigation bar
+                padding: const EdgeInsets.only(bottom: 84),
+                child: NkFab(icon: Icons.add_rounded, label: 'Ekle', onPressed: () => showAddSheet(context, ref)),
+              ),
         body: Column(
           children: [
             _GroupBar(

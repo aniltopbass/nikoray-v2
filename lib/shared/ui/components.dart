@@ -104,6 +104,7 @@ Future<T?> nkSheet<T>(BuildContext context,
     context: context,
     isScrollControlled: scroll,
     useSafeArea: true,
+    useRootNavigator: true,
     builder: builder,
   );
 }
