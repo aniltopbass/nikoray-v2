@@ -41,7 +41,7 @@ class ProtocolInfo {
       hasTransport: false, defaultPort: 8388);
   static const socks = ProtocolInfo(
       id: 'socks', label: 'SOCKS5', short: 'SOCKS', scheme: 'socks',
-      description: 'Vekil sunucu (kullanıcı/parola)', color: Color(0xFF94A3B8), ready: true,
+      description: 'Kullanıcı / parola destekli', color: Color(0xFF94A3B8), ready: true,
       hasTransport: false, defaultPort: 1080);
   static const http = ProtocolInfo(
       id: 'http', label: 'HTTP Proxy', short: 'HTTP', scheme: 'http',

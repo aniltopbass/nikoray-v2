@@ -114,7 +114,13 @@ abstract final class AppTheme {
         contentPadding: const EdgeInsets.symmetric(
             horizontal: NkSpace.lg, vertical: 14),
         labelStyle: NkText.label,
-        floatingLabelStyle: const TextStyle(color: NkColors.accent),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((s) => TextStyle(
+              color: s.contains(WidgetState.error)
+                  ? NkColors.danger
+                  : s.contains(WidgetState.focused)
+                      ? NkColors.accent
+                      : NkColors.text2,
+            )),
         hintStyle: const TextStyle(color: NkColors.text3, fontSize: 14),
         helperStyle: NkText.caption,
         border: OutlineInputBorder(
