@@ -177,8 +177,8 @@ Future<void> showProtocolPicker(BuildContext context) {
           ),
           const SizedBox(height: NkSpace.md),
           Text(
-            'SSH, SlowDNS, UDP Custom, Hysteria2, TUIC, Psiphon ve OpenVPN ikinci bir motor gerektirir; '
-            'bu protokollerin bağlantıları şimdiden içe aktarılıp saklanabilir.',
+            'Psiphon, Psiphon Inc. tarafından verilen ağ izni; OpenVPN ise ayrı bir C çekirdeği gerektirir. '
+            'Bu ikisi dışındaki tüm protokoller bağlanabilir.',
             style: NkText.caption.copyWith(color: NkColors.text3),
           ),
         ]),
