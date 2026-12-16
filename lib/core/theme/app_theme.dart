@@ -29,6 +29,7 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: NkColors.bg,
       visualDensity: VisualDensity.standard,
+      splashFactory: InkRipple.splashFactory,
     );
 
     return base.copyWith(
@@ -44,6 +45,7 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
+        toolbarHeight: 60,
         titleSpacing: NkSpace.lg,
         titleTextStyle: NkText.title,
         systemOverlayStyle: SystemUiOverlayStyle.light.copyWith(
@@ -54,8 +56,10 @@ abstract final class AppTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: NkColors.surface,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: NkColors.accentSoft(.16),
-        height: 68,
+        indicatorColor: NkColors.accentSoft(.18),
+        indicatorShape: const StadiumBorder(),
+        elevation: 0,
+        height: 72,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
               size: 24,
@@ -148,7 +152,7 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           backgroundColor: NkColors.accent,
           foregroundColor: NkColors.onAccent,
-          minimumSize: const Size(64, 48),
+          minimumSize: const Size(64, 50),
           textStyle: NkText.button,
           shape: const StadiumBorder(),
         ),
@@ -156,7 +160,7 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: NkColors.text,
-          minimumSize: const Size(64, 48),
+          minimumSize: const Size(64, 50),
           side: const BorderSide(color: NkColors.border),
           textStyle: NkText.button,
           shape: const StadiumBorder(),

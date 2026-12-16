@@ -124,7 +124,7 @@ class NkPillButton extends StatelessWidget {
     this.icon,
     this.style = NkPillStyle.primary,
     this.busy = false,
-    this.height = 56,
+    this.height = 52,
   });
 
   final String label;

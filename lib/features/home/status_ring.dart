@@ -15,7 +15,7 @@ class StatusRing extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.size = 216,
+    this.size = 192,
   });
 
   final ConnectionStatus status;

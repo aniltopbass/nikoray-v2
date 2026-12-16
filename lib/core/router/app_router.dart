@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -127,111 +126,30 @@ class _MainShellState extends ConsumerState<_MainShell> {
   StatefulNavigationShell get shell => widget.shell;
 
   static const _tabs = [
-    (Icons.shield_outlined, 'Bağlan'),
-    (Icons.public_rounded, 'Profiller'),
-    (Icons.grid_view_rounded, 'Araçlar'),
-    (Icons.tune_rounded, 'Ayarlar'),
+    (Icons.shield_outlined, Icons.shield_rounded, 'Bağlan'),
+    (Icons.public_outlined, Icons.public_rounded, 'Profiller'),
+    (Icons.grid_view_outlined, Icons.grid_view_rounded, 'Araçlar'),
+    (Icons.tune_outlined, Icons.tune_rounded, 'Ayarlar'),
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: NkColors.bg,
-      extendBody: true,
       body: shell,
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 10),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(NkRadius.pill),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: Container(
-                height: 66,
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(NkRadius.pill),
-                  color: const Color(0xD9141519),
-                  border: Border.all(color: const Color(0x1FFFFFFF)),
-                ),
-                child: LayoutBuilder(builder: (context, box) {
-                  final w = box.maxWidth / _tabs.length;
-                  return Stack(children: [
-                    AnimatedPositioned(
-                      duration: NkMotion.normal,
-                      curve: Curves.easeOutBack,
-                      left: w * shell.currentIndex,
-                      top: 0,
-                      bottom: 0,
-                      width: w,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: NkColors.accent,
-                          borderRadius: BorderRadius.circular(NkRadius.pill),
-                        ),
-                      ),
-                    ),
-                    Row(children: [
-                      for (var i = 0; i < _tabs.length; i++)
-                        Expanded(
-                          child: _NavItem(
-                            icon: _tabs[i].$1,
-                            label: _tabs[i].$2,
-                            selected: shell.currentIndex == i,
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              shell.goBranch(i, initialLocation: i == shell.currentIndex);
-                            },
-                          ),
-                        ),
-                    ]),
-                  ]);
-                }),
-              ),
-            ),
-          ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(border: Border(top: BorderSide(color: NkColors.divider))),
+        child: NavigationBar(
+          selectedIndex: shell.currentIndex,
+          animationDuration: NkMotion.normal,
+          onDestinationSelected: (i) {
+            HapticFeedback.selectionClick();
+            shell.goBranch(i, initialLocation: i == shell.currentIndex);
+          },
+          destinations: [
+            for (final t in _tabs) NavigationDestination(icon: Icon(t.$1), selectedIcon: Icon(t.$2), label: t.$3),
+          ],
         ),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  const _NavItem({required this.icon, required this.label, required this.selected, required this.onTap});
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = selected ? NkColors.onAccent : NkColors.text2;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          AnimatedScale(
-            scale: selected ? 1.06 : 1,
-            duration: NkMotion.fast,
-            child: Icon(icon, size: 22, color: c),
-          ),
-          const SizedBox(height: 2),
-          Text(label,
-              maxLines: 1,
-              softWrap: false,
-              overflow: TextOverflow.fade,
-              style: TextStyle(
-                  fontFamily: NkText.family,
-                  fontSize: 11,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: c)),
-        ]),
       ),
     );
   }

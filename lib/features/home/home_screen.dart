@@ -227,7 +227,7 @@ class _Wordmark extends StatelessWidget {
           TextSpan(text: 'Niko', style: TextStyle(color: NkColors.text)),
           TextSpan(text: 'Ray', style: TextStyle(color: NkColors.accent)),
         ]),
-        style: TextStyle(fontFamily: NkText.family, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.6),
+        style: TextStyle(fontFamily: NkText.family, fontSize: 20, fontWeight: FontWeight.w700, letterSpacing: -.6),
       ),
     ]);
   }
@@ -254,7 +254,7 @@ class _ServerCard extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       child: Row(
         children: [
-          NkFlag(code, fallback: fb, size: 48),
+          NkFlag(code, fallback: fb, size: 44),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -274,7 +274,7 @@ class _ServerCard extends StatelessWidget {
                 ]),
                 const SizedBox(height: 4),
                 Text(c?.name ?? 'Profil seçilmedi',
-                    style: NkText.bodyStrong.copyWith(fontSize: 17, letterSpacing: -.3),
+                    style: NkText.bodyStrong.copyWith(fontSize: 16, letterSpacing: -.2),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 3),
@@ -406,7 +406,7 @@ class _SpeedCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text.rich(
             TextSpan(children: [
-              TextSpan(text: parts.first, style: NkText.title.copyWith(fontSize: 26, fontFeatures: NkText.tabular)),
+              TextSpan(text: parts.first, style: NkText.title.copyWith(fontSize: 22, fontFeatures: NkText.tabular)),
               if (parts.length > 1)
                 TextSpan(
                     text: ' ${parts.sublist(1).join(' ')}',

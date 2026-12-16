@@ -76,7 +76,7 @@ abstract final class NkSpace {
   static const xxxl = 32.0;
 
   /// Bottom padding for tab pages so content clears the floating nav bar.
-  static const navClearance = 120.0;
+  static const navClearance = 28.0;
 
   static const page = EdgeInsets.symmetric(horizontal: lg);
 }
@@ -93,17 +93,17 @@ abstract final class NkText {
   static const family = 'Inter';
   static const _base = TextStyle(fontFamily: family, color: NkColors.text, height: 1.3);
 
-  static final display = _base.copyWith(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -1.1, height: 1.1);
-  static final title = _base.copyWith(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.6);
-  static final heading = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w700);
+  static final display = _base.copyWith(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: -.7, height: 1.15);
+  static final title = _base.copyWith(fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -.4);
+  static final heading = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -.1);
   static final body = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w500);
-  static final bodyStrong = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w700);
+  static final bodyStrong = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w600);
   static final label = _base.copyWith(fontSize: 13, fontWeight: FontWeight.w500, color: NkColors.text2);
   static final caption = _base.copyWith(fontSize: 12, fontWeight: FontWeight.w500, color: NkColors.text2);
   /// Section label above groups: sentence case, quiet, slightly tight.
   static final overline =
       _base.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: NkColors.text3, letterSpacing: -.1);
-  static final button = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: -.1);
+  static final button = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w600, letterSpacing: 0);
   static final mono = _base.copyWith(
     fontSize: 12.5,
     fontFamily: 'monospace',
