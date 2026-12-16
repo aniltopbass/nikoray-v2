@@ -373,7 +373,7 @@ abstract final class ShareLink {
     return i < 0 ? (info, '') : (info.substring(0, i), info.substring(i + 1));
   }
 
-  /// NikoRay SSH link: ssh://user:pass@host:port?mode=&payload=&proxy=h:p&sni=&insecure=&after=&udpgw=&ua=#name
+  /// NikoRay SSH link: ssh://user:pass@host:port?mode=&payload=&proxy=h:p&sni=&insecure=&after=&udpgw=&ua=&resp=&strict=#name
   static VpnConfig _ssh(String link, String group) {
     final u = Uri.parse(link);
     final q = u.queryParameters;
@@ -398,6 +398,8 @@ abstract final class ShareLink {
         'sslAfterPayload': (q['after'] ?? '0') == '1',
         'udpgw': q['udpgw'] ?? '127.0.0.1:7300',
         'userAgent': q['ua'] ?? '',
+        'responseRules': q['resp'] ?? '',
+        'strictResponse': q['strict'] == '1',
       },
       group: group,
     );
@@ -577,6 +579,8 @@ abstract final class ShareLink {
           if (s['sslAfterPayload'] == true) 'after': '1',
           if (v('udpgw').isNotEmpty) 'udpgw': v('udpgw'),
           if (v('userAgent').isNotEmpty) 'ua': v('userAgent'),
+          if (v('responseRules').isNotEmpty) 'resp': v('responseRules'),
+          if (s['strictResponse'] == true) 'strict': '1',
         };
         final cred = '${Uri.encodeComponent(v('user'))}:${Uri.encodeComponent(v('password'))}';
         return 'ssh://$cred@$hostPart:${c.port}?${query(q)}#$name';

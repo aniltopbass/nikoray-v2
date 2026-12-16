@@ -121,8 +121,12 @@ DNS, per-app rules and hotspot behave the same for every protocol:
 - `nikotunnel`: `ssh`, `slowdns`
 - `singbox`: `hysteria2`/`hy2`, `tuic`, `udp-custom`/`hysteria`
 
+SSH chaining (an SSH profile with `chainVia`): Xray starts first and exposes the front
+profile as a SOCKS inbound on 127.0.0.1:10811 (`HelperEngines.CHAIN_PORT`, tag `chain-in`);
+nikotunnel then dials the SSH server through it (`upstream` in its config).
+
 These ports are hard-coded on both sides (`VpnChannel.localHttpPort`,
-`NikoVpnService.SOCKS5_PORT/HTTP_PORT`, `HelperEngines.HELPER_PORT`). Change them together.
+`NikoVpnService.SOCKS5_PORT/HTTP_PORT`, `HelperEngines.HELPER_PORT/CHAIN_PORT`). Change them together.
 
 ### Flutter side
 

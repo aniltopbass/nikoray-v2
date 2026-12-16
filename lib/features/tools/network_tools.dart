@@ -153,8 +153,7 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
           const SizedBox(height: NkSpace.sm),
           Text(
             '[host_port], [protocol], [crlf], [ua] gibi yer tutucular bağlantı anında doldurulur. '
-            'Payload, SSH motoru eklendiğinde SSH + Payload modunda kullanılır; şimdilik kopyalayıp başka '
-            'uygulamalarda kullanabilirsiniz.',
+            'Kopyalayıp bir SSH profilinin Payload alanına (SSH + Payload veya WebSocket modu) yapıştırın.',
             style: NkText.caption.copyWith(color: NkColors.text3),
           ),
           const SizedBox(height: NkSpace.lg),

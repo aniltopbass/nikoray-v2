@@ -44,6 +44,24 @@ func expandPayload(p string, c Config) string {
 	return r.Replace(p)
 }
 
+// replaceResponse applies the profile's response rules to one status line.
+func replaceResponse(status string, rules []ResponseRule) string {
+	for _, r := range rules {
+		if r.Find != "" && strings.Contains(status, r.Find) {
+			status = strings.ReplaceAll(status, r.Find, r.Replace)
+		}
+	}
+	return status
+}
+
+func statusCode(status string) int {
+	if f := strings.Fields(status); len(f) >= 2 {
+		code, _ := strconv.Atoi(f[1])
+		return code
+	}
+	return 0
+}
+
 // injectPayload sends the payload (honouring split markers) and consumes the
 // proxy / WebSocket responses so the SSH handshake starts on a clean stream.
 func injectPayload(conn net.Conn, c Config) (net.Conn, error) {
@@ -80,6 +98,7 @@ func injectPayload(conn net.Conn, c Config) (net.Conn, error) {
 	}
 
 	br := bufio.NewReaderSize(conn, 32*1024)
+	lastCode := -1 // -1: the server sent no HTTP response at all
 	conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 	defer conn.SetReadDeadline(time.Time{})
 	for i := 0; i < 6; i++ {
@@ -104,13 +123,16 @@ func injectPayload(conn net.Conn, c Config) (net.Conn, error) {
 				break
 			}
 		}
-		code := 0
-		if f := strings.Fields(status); len(f) >= 2 {
-			code, _ = strconv.Atoi(f[1])
+		if replaced := replaceResponse(status, c.ResponseRules); replaced != status {
+			logf("Yanıt: %s → %s", status, replaced)
+			status = replaced
+		} else {
+			logf("Yanıt: %s", status)
 		}
-		logf("Yanıt: %s", status)
+		code := statusCode(status)
+		lastCode = code
 		ok := code == 101 || (code >= 200 && code < 300)
-		if !ok {
+		if !ok && !c.StrictResponse {
 			logf("Beklenmeyen yanıt kodu %d — devam ediliyor", code)
 		}
 		// Split payloads may produce several responses; consume any that are already buffered
@@ -125,6 +147,9 @@ func injectPayload(conn net.Conn, c Config) (net.Conn, error) {
 			}
 			conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 		}
+	}
+	if c.StrictResponse && lastCode != -1 && lastCode != 101 && (lastCode < 200 || lastCode >= 300) {
+		return nil, fmt.Errorf("sunucu yanıtı kabul edilmedi (kod %d); yanıt değiştirici kurallarını kontrol edin", lastCode)
 	}
 	return &bufConn{Conn: conn, r: br}, nil
 }

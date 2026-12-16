@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/models/protocols.dart';
 import '../../core/models/vpn_config.dart';
+import '../../core/parsers/config_formats.dart';
 import '../../core/parsers/share_link.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/subscription_provider.dart';
@@ -134,7 +135,7 @@ Future<void> showAddSheet(BuildContext context, WidgetRef ref) {
         }),
         item(Icons.cloud_download_outlined, 'Abonelik ekle', '3x-ui, Marzban ve benzeri panellerin abonelik adresi',
             () => addSubscriptionFlow(context, ref)),
-        item(Icons.file_open_outlined, 'Dosyadan içe aktar', '.txt bağlantı listesi, .nkr kilitli dosya, Clash / sing-box', () async {
+        item(Icons.file_open_outlined, 'Dosyadan içe aktar', '.json profil, .txt bağlantı listesi, .nkr kilitli dosya, Clash / sing-box', () async {
           final text = await Backup.pickText();
           if (text != null && context.mounted) await importFromText(context, ref, text);
         }),
@@ -285,6 +286,14 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
                 ),
               ),
             ]),
+            const SizedBox(height: NkSpace.md),
+            NkPillButton(
+              label: 'JSON DOSYASI OLARAK PAYLAŞ',
+              icon: Icons.data_object_rounded,
+              style: NkPillStyle.neutral,
+              height: 48,
+              onPressed: () => shareProfileFile([c]),
+            ),
           ],
         ]),
       ),
@@ -295,6 +304,19 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
 /// Copies or shares many profiles as newline-separated links.
 String linksFor(Iterable<VpnConfig> configs) =>
     configs.where((c) => !LockedProfiles.isLocked(c)).map(ShareLink.toLink).whereType<String>().join('\n');
+
+/// Shares [configs] as a NikoRay profile file (.json). Locked profiles are skipped.
+Future<void> shareProfileFile(List<VpnConfig> configs) async {
+  final usable = configs.where((c) => !LockedProfiles.isLocked(c)).toList();
+  if (usable.isEmpty) return;
+  final dir = await getTemporaryDirectory();
+  final base = usable.length == 1
+      ? usable.first.name.replaceAll(RegExp(r'[^\w\-]+'), '_')
+      : 'nikoray-${usable.length}-profil';
+  final f = File('${dir.path}/${base.isEmpty ? 'profil' : base}.json');
+  await f.writeAsString(ConfigFormats.encodeProfiles(usable));
+  await Share.shareXFiles([XFile(f.path, mimeType: 'application/json')], subject: 'NikoRay profil');
+}
 
 /// Creates a locked .nkr file from [configs] (expiry, device binding, note) and shares it.
 Future<void> exportLockedFlow(BuildContext context, List<VpnConfig> configs) async {

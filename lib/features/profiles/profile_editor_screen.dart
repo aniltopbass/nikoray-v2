@@ -38,6 +38,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   String _dnsTransport = 'udp';
   String _congestion = 'bbr';
   String _chainVia = '';
+  bool _strictResponse = false;
 
   static const _payloadTemplates = {
     'payload': 'CONNECT [host_port] [protocol][crlf]Host: bug.example.com[crlf]'
@@ -87,6 +88,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     c('proxyPort', v('proxyPort', '8080'));
     c('udpgw', o == null ? '127.0.0.1:7300' : v('udpgw'));
     c('userAgent', v('userAgent'));
+    c('responseRules', v('responseRules'));
     c('nsDomain', v('nsDomain'));
     c('pubKey', v('pubKey'));
     c('dnsResolver', v('dnsResolver', '8.8.8.8:53'));
@@ -115,6 +117,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     _dnsTransport = v('dnsTransport', 'udp');
     _congestion = v('congestion', 'bbr');
     _chainVia = v('chainVia');
+    _strictResponse = s['strictResponse'] == true;
   }
 
   @override
@@ -171,6 +174,8 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           'sslAfterPayload': _sshMode == 'ssl-payload' && _sslAfter,
           'udpgw': t('udpgw'),
           'userAgent': t('userAgent'),
+          'responseRules': usesPayload ? _c['responseRules']!.text.trim() : '',
+          'strictResponse': usesPayload && _strictResponse,
         });
       case 'slowdns':
         base.addAll({
@@ -212,7 +217,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           'allowInsecure': _insecure,
         });
     }
-    if (info.engine == 'xray') base['chainVia'] = _chainVia;
+    if (info.engine == 'xray' || _protocol == 'ssh') base['chainVia'] = _chainVia;
     if (info.hasTransport) {
       base.addAll({
         'network': _network,
@@ -325,7 +330,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             ..._credentials(),
             if (info.hasTransport) ..._transport(),
             if (info.hasTransport) ..._securityFields(),
-            if (info.engine == 'xray') ..._chainField(),
+            if (info.engine == 'xray' || _protocol == 'ssh') ..._chainField(),
             const SizedBox(height: NkSpace.xl),
             NkPillButton(label: 'KAYDET', icon: Icons.check_rounded, onPressed: _save),
           ],
@@ -457,6 +462,26 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             ),
             const SizedBox(height: NkSpace.md),
           ],
+          if (usesPayload) ...[
+            const NkFormLabel('Yanıt değiştirici'),
+            NkField(
+              label: 'Kurallar (isteğe bağlı)',
+              controller: c('responseRules'),
+              mono: true,
+              maxLines: 3,
+              hint: 'HTTP/1.1 400 Bad Request => HTTP/1.1 200 OK',
+              helper: 'Her satıra bir kural: aranan => yeni. Sunucu yanıtı denetlenmeden önce değiştirilir.',
+            ),
+            NkGlass(
+              child: NkSwitchTile(
+                title: 'Yanıtı denetle',
+                subtitle: 'Yanıt 101 veya 2xx değilse bağlantıyı kurma',
+                value: _strictResponse,
+                onChanged: (v) => setState(() => _strictResponse = v),
+              ),
+            ),
+            const SizedBox(height: NkSpace.md),
+          ],
           const NkFormLabel('Gelişmiş'),
           NkField(label: 'UDPGW adresi', controller: c('udpgw'), mono: true, helper: 'Boş bırakılırsa UDP (oyun, arama) kapalı olur'),
           NkField(label: 'User-Agent (isteğe bağlı)', controller: c('userAgent')),
@@ -560,7 +585,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     return [
       const NkFormLabel('Zincir (ön proxy)'),
       NkSelect(
-        label: 'Önce bu profilden geç',
+        label: _protocol == 'ssh' ? 'SSH’yi bu profil üzerinden bağla' : 'Önce bu profilden geç',
         value: others.any((x) => x.id == _chainVia) ? _chainVia : '',
         options: ['', ...others.map((x) => x.id)],
         labels: {'': 'Yok', for (final x in others) x.id: x.name},

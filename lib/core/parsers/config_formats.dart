@@ -8,6 +8,9 @@ import '../models/vpn_config.dart';
 /// Structured subscription formats: Clash / Clash Meta (mihomo) YAML and
 /// sing-box JSON. Only proxies are imported; routing rules are ignored
 /// (same behaviour as NekoBox).
+/// `format` value of a NikoRay profile file.
+const kProfileFileFormat = 'nikoray-profiles';
+
 abstract final class ConfigFormats {
   static const _uuid = Uuid();
 
@@ -16,6 +19,7 @@ abstract final class ConfigFormats {
     try {
       if (t.startsWith('{')) {
         final j = jsonDecode(t);
+        if (j is Map && j['format'] == kProfileFileFormat) return _nikoray(j, group);
         if (j is Map && j['outbounds'] is List) return _singBox(j['outbounds'] as List, group);
       }
       if (RegExp(r'^proxies\s*:', multiLine: true).hasMatch(t)) {
@@ -26,6 +30,41 @@ abstract final class ConfigFormats {
       return null;
     }
     return null;
+  }
+
+  // ── NikoRay profile file (.json, NetMod-style single profile export) ──────
+
+  /// Builds the JSON text of a profile file. Locked profiles are left out and
+  /// app-internal keys (starting with `_`) are dropped.
+  static String encodeProfiles(Iterable<VpnConfig> configs) {
+    final list = configs.where((c) => c.settings['_locked'] != true).map((c) {
+      final j = c.toJson()
+        ..remove('id')
+        ..remove('group')
+        ..remove('lastPing')
+        ..remove('isFavorite');
+      j['settings'] = {
+        for (final e in c.settings.entries)
+          if (!e.key.startsWith('_') && e.key != 'chainVia') e.key: e.value,
+      };
+      return j;
+    }).toList();
+    return const JsonEncoder.withIndent('  ').convert({'format': kProfileFileFormat, 'version': 1, 'configs': list});
+  }
+
+  static List<VpnConfig> _nikoray(Map j, String group) {
+    final out = <VpnConfig>[];
+    for (final raw in (j['configs'] as List? ?? const [])) {
+      if (raw is! Map) continue;
+      try {
+        final m = Map<String, dynamic>.from(raw);
+        if (_s(m['protocol']).isEmpty) continue;
+        final s = Map<String, dynamic>.from(m['settings'] as Map? ?? const {})
+          ..removeWhere((k, _) => k.startsWith('_'));
+        out.add(_make('${m['protocol'] ?? ''}', _s(m['name']), _s(m['host']), m['port'], s, group));
+      } catch (_) {}
+    }
+    return out;
   }
 
   static VpnConfig _make(String proto, String name, String host, Object? port, Map<String, dynamic> s, String group) {

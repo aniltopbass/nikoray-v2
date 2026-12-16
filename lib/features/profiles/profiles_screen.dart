@@ -365,6 +365,11 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
           },
         ),
         IconButton(
+          tooltip: 'JSON dosyası olarak paylaş',
+          icon: const Icon(Icons.data_object_rounded),
+          onPressed: () => shareProfileFile(ref.read(configListProvider).where((c) => _checked.contains(c.id)).toList()),
+        ),
+        IconButton(
           tooltip: 'Paylaş',
           icon: const Icon(Icons.ios_share_rounded),
           onPressed: () {

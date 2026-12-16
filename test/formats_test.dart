@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nikoray/core/models/vpn_config.dart';
+import 'package:nikoray/core/parsers/config_formats.dart';
 import 'package:nikoray/core/parsers/share_link.dart';
 import 'package:nikoray/core/services/locked_profiles.dart';
 
@@ -109,5 +110,28 @@ proxy-groups: []
     final c = ShareLink.parse('trojan://pw@h.example:443#Old')!;
     final file = await LockedProfiles.create([c], expire: DateTime.now().subtract(const Duration(minutes: 1)));
     expect(() => LockedProfiles.open(file), throwsA(isA<FormatException>()));
+  });
+
+  test('NikoRay profile file round trip drops locked and internal keys', () {
+    final a = VpnConfig(
+      id: 'a',
+      name: 'SSH TR',
+      host: '203.0.113.7',
+      port: 80,
+      protocol: 'ssh',
+      settings: const {'user': 'u', 'password': 'p', 'sshMode': 'payload', 'chainVia': 'x', '_note': 'n'},
+      createdAt: DateTime(2026),
+    );
+    final locked = a.copyWith(id: 'b', settings: {...a.settings, '_locked': true});
+    final text = ConfigFormats.encodeProfiles([a, locked]);
+    final back = ConfigFormats.tryParse(text)!;
+    expect(back, hasLength(1));
+    expect(back.first.name, 'SSH TR');
+    expect(back.first.protocol, 'ssh');
+    expect(back.first.port, 80);
+    expect(back.first.settings['sshMode'], 'payload');
+    expect(back.first.settings.containsKey('_note'), isFalse);
+    expect(back.first.settings.containsKey('chainVia'), isFalse);
+    expect(back.first.id, isNot('a'));
   });
 }

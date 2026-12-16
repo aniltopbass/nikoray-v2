@@ -4,6 +4,7 @@
 //
 //	ssh      SSH over: direct TCP · HTTP proxy + payload · SSL/TLS (SNI) · WebSocket (101) ·
 //	         any combination (payload before/after TLS)
+//	         optionally through an upstream SOCKS5 proxy (another profile)
 //	slowdns  SSH over a dnstt (DNSTT/SlowDNS) tunnel via UDP / DoH / DoT
 //
 // It exposes a local SOCKS5 server (CONNECT + UDP ASSOCIATE through badvpn-udpgw) that
@@ -50,6 +51,13 @@ type TLSConfig struct {
 	AfterPayload bool   `json:"afterPayload"` // payload → TLS instead of TLS → payload
 }
 
+// ResponseRule rewrites a proxy / WebSocket response status line before it is judged
+// (NetMod "response replacer"). Find is matched as plain text.
+type ResponseRule struct {
+	Find    string `json:"find"`
+	Replace string `json:"replace"`
+}
+
 type Config struct {
 	Mode    string        `json:"mode"`
 	Listen  string        `json:"listen"`
@@ -60,6 +68,14 @@ type Config struct {
 	UA      string        `json:"ua"`
 	DNSTT   client.Config `json:"dnstt"`
 	DNS     string        `json:"dns"` // resolver used for host names, e.g. 1.1.1.1:53
+
+	// Upstream is a SOCKS5 server (host:port) the SSH transport is dialed through, so
+	// SSH can ride on another profile (NetMod "tunneling over VPN"). Empty = direct.
+	Upstream string `json:"upstream"`
+
+	// Response handling for payload / WebSocket modes.
+	ResponseRules  []ResponseRule `json:"responseRules"`
+	StrictResponse bool           `json:"strictResponse"` // fail unless the final response is 101 or 2xx
 }
 
 var outMu sync.Mutex

@@ -3,10 +3,12 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
 	"sync"
+	"time"
 )
 
 func serveSOCKS(ln net.Listener, t *Tunnel) {
@@ -119,4 +121,60 @@ func relay(a, b net.Conn) {
 	go cp(a, b)
 	go cp(b, a)
 	wg.Wait()
+}
+
+// dialSOCKS5 opens a TCP stream to target through the SOCKS5 server at proxyAddr
+// (no authentication), used to run SSH over another profile.
+func dialSOCKS5(proxyAddr, target string, timeout time.Duration) (net.Conn, error) {
+	host, portStr, err := net.SplitHostPort(target)
+	if err != nil {
+		return nil, err
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return nil, err
+	}
+	c, err := net.DialTimeout("tcp", proxyAddr, timeout)
+	if err != nil {
+		return nil, err
+	}
+	c.SetDeadline(time.Now().Add(timeout))
+	fail := func(e error) (net.Conn, error) { c.Close(); return nil, e }
+	if _, err := c.Write([]byte{5, 1, 0}); err != nil {
+		return fail(err)
+	}
+	rep := make([]byte, 2)
+	if _, err := io.ReadFull(c, rep); err != nil {
+		return fail(err)
+	}
+	if rep[0] != 5 || rep[1] != 0 {
+		return fail(errors.New("ön proxy kimlik doğrulaması istiyor"))
+	}
+	req := []byte{5, 1, 0}
+	if ip := net.ParseIP(host); ip != nil && ip.To4() != nil {
+		req = append(append(req, 1), ip.To4()...)
+	} else if ip != nil {
+		req = append(append(req, 4), ip.To16()...)
+	} else {
+		if len(host) > 255 {
+			return fail(errors.New("host adı çok uzun"))
+		}
+		req = append(append(req, 3, byte(len(host))), host...)
+	}
+	req = binary.BigEndian.AppendUint16(req, uint16(port))
+	if _, err := c.Write(req); err != nil {
+		return fail(err)
+	}
+	head := make([]byte, 4)
+	if _, err := io.ReadFull(c, head); err != nil {
+		return fail(err)
+	}
+	if head[1] != 0 {
+		return fail(fmt.Errorf("ön proxy bağlantıyı reddetti (kod %d)", head[1]))
+	}
+	if _, err := readSocksAddr(c, head[3]); err != nil { // bound address + port
+		return fail(err)
+	}
+	c.SetDeadline(time.Time{})
+	return c, nil
 }

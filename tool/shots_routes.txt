@@ -14,6 +14,8 @@
 09e-sunucu-sec|/?sheet=servers
 10-araclar|/tools
 11-host-denetleyici|/tools/host-checker
+11b-http-ping|/tools/http-ping
+11c-port-tarayici|/tools/port-scan
 12-ip-bilgisi|/tools/ip-info
 13-hiz-testi|/tools/speed
 14-payload|/tools/payload
