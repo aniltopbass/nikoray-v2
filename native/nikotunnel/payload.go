@@ -3,16 +3,47 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 const defaultUA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
 var splitRe = regexp.MustCompile(`(?i)\[(split|delay_split|instant_split|delay)\]`)
+
+// [rotate=a;b;c] takes the next value on every connection, [random=a;b;c] a random one
+// (HTTP Custom / HTTP Injector: several bug hosts in one payload).
+var choiceRe = regexp.MustCompile(`(?i)\[(rotate|random)=([^\]]*)\]`)
+
+var rotateCounter atomic.Uint64
+
+func expandChoices(p string) string {
+	if !choiceRe.MatchString(p) {
+		return p
+	}
+	n := rotateCounter.Add(1) - 1
+	return choiceRe.ReplaceAllStringFunc(p, func(m string) string {
+		sm := choiceRe.FindStringSubmatch(m)
+		var opts []string
+		for _, o := range strings.Split(sm[2], ";") {
+			if o = strings.TrimSpace(o); o != "" {
+				opts = append(opts, o)
+			}
+		}
+		if len(opts) == 0 {
+			return ""
+		}
+		if strings.EqualFold(sm[1], "random") {
+			return opts[rand.IntN(len(opts))]
+		}
+		return opts[n%uint64(len(opts))]
+	})
+}
 
 // expandPayload fills HTTP Custom / HTTP Injector placeholders.
 func expandPayload(p string, c Config) string {
@@ -41,7 +72,7 @@ func expandPayload(p string, c Config) string {
 		`\n`, "\n",
 		`\r`, "\r",
 	)
-	return r.Replace(p)
+	return r.Replace(expandChoices(p))
 }
 
 // replaceResponse applies the profile's response rules to one status line.
