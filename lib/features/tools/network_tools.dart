@@ -28,6 +28,7 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
   String _method = 'CONNECT';
   String _inject = 'normal';
   String _split = '';
+  String _multi = 'rotate';
   final Map<String, bool> _headers = {
     'Host': true,
     'X-Online-Host': false,
@@ -51,7 +52,13 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
   };
 
   String get _payload {
-    final bug = _host.text.trim().isEmpty ? 'bug.example.com' : _host.text.trim();
+    final hosts = _hosts;
+    // Several bug hosts: the engine picks one per connection ([rotate=…] / [random=…]).
+    final bug = hosts.isEmpty
+        ? 'bug.example.com'
+        : hosts.length == 1
+            ? hosts.first
+            : '[$_multi=${hosts.join(';')}]';
     final hdr = StringBuffer();
     _headers.forEach((k, on) {
       if (!on) return;
@@ -84,6 +91,9 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
     }
   }
 
+  List<String> get _hosts =>
+      _host.text.split(RegExp(r'[\s,;]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+
   @override
   void dispose() {
     _host.dispose();
@@ -102,8 +112,17 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
             label: 'Bug host / SNI host',
             controller: _host,
             keyboard: TextInputType.url,
+            helper: 'Birden çok host için virgülle ayırın',
             onChanged: (_) => setState(() {}),
           ),
+          if (_hosts.length > 1)
+            NkSelect(
+              label: 'Birden çok host',
+              value: _multi,
+              options: const ['rotate', 'random'],
+              labels: const {'rotate': 'Her bağlantıda sıradaki ([rotate])', 'random': 'Rastgele ([random])'},
+              onChanged: (v) => setState(() => _multi = v),
+            ),
           Row(children: [
             Expanded(
               child: NkSelect(
@@ -152,7 +171,7 @@ class _PayloadState extends State<PayloadGeneratorScreen> {
           ),
           const SizedBox(height: NkSpace.sm),
           Text(
-            '[host_port], [protocol], [crlf], [ua] gibi yer tutucular bağlantı anında doldurulur. '
+            '[host_port], [protocol], [crlf], [ua], [rotate=a;b] gibi yer tutucular bağlantı anında doldurulur. '
             'Kopyalayıp bir SSH profilinin Payload alanına (SSH + Payload veya WebSocket modu) yapıştırın.',
             style: NkText.caption.copyWith(color: NkColors.text3),
           ),

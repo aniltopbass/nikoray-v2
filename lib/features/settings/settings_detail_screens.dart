@@ -331,36 +331,52 @@ class _FragmentState extends ConsumerState<FragmentSettingsScreen> {
   late final _length = TextEditingController(text: ref.read(settingsProvider).fragmentLength);
   late final _interval = TextEditingController(text: ref.read(settingsProvider).fragmentInterval);
   late String _packets = ref.read(settingsProvider).fragmentPackets;
+  late final _noisePacket = TextEditingController(text: ref.read(settingsProvider).noisePacket);
+  late final _noiseDelay = TextEditingController(text: ref.read(settingsProvider).noiseDelay);
+  late String _noiseType = ref.read(settingsProvider).noiseType;
 
   @override
   void dispose() {
     _length.dispose();
     _interval.dispose();
+    _noisePacket.dispose();
+    _noiseDelay.dispose();
     super.dispose();
   }
 
   static final _range = RegExp(r'^\d+(-\d+)?$');
 
   void _save() {
-    if (!_range.hasMatch(_length.text.trim()) || !_range.hasMatch(_interval.text.trim())) {
+    if (!_range.hasMatch(_length.text.trim()) ||
+        !_range.hasMatch(_interval.text.trim()) ||
+        !_range.hasMatch(_noiseDelay.text.trim()) ||
+        (_noiseType == 'rand' && !_range.hasMatch(_noisePacket.text.trim()))) {
       nkToast(context, 'Değerler “10” veya “10-20” biçiminde olmalı', error: true);
+      return;
+    }
+    if (_noisePacket.text.trim().isEmpty) {
+      nkToast(context, 'Gürültü paketi boş olamaz', error: true);
       return;
     }
     ref.read(settingsProvider.notifier).update((x) => x.copyWith(
           fragmentPackets: _packets,
           fragmentLength: _length.text.trim(),
           fragmentInterval: _interval.text.trim(),
+          noiseType: _noiseType,
+          noisePacket: _noisePacket.text.trim(),
+          noiseDelay: _noiseDelay.text.trim(),
         ));
-    nkToast(context, 'Fragment ayarları kaydedildi');
+    nkToast(context, 'Fragment ve gürültü ayarları kaydedildi');
     Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final on = ref.watch(settingsProvider.select((s) => s.fragment));
+    final noiseOn = ref.watch(settingsProvider.select((s) => s.noise));
     return NkScaffold(
       appBar: AppBar(
-        title: const Text('TLS fragment'),
+        title: const Text('Fragment ve gürültü'),
         actions: [TextButton(onPressed: _save, child: const Text('Kaydet')), const SizedBox(width: NkSpace.sm)],
       ),
       body: ListView(
@@ -391,6 +407,35 @@ class _FragmentState extends ConsumerState<FragmentSettingsScreen> {
             'Fragment yalnızca TLS kullanan profillerde etkilidir.',
             style: NkText.caption.copyWith(color: NkColors.text3),
           ),
+          const SizedBox(height: NkSpace.lg),
+          NkGlass(
+            child: NkSwitchTile(
+              icon: Icons.graphic_eq_rounded,
+              iconColor: NkColors.accent,
+              title: 'Gürültü (noise)',
+              subtitle: 'Gerçek paketlerden önce sahte UDP paketleri gönderir (QUIC, WireGuard dışı UDP)',
+              value: noiseOn,
+              onChanged: (v) => ref.read(settingsProvider.notifier).update((x) => x.copyWith(noise: v)),
+            ),
+          ),
+          const NkFormLabel('Gürültü parametreleri'),
+          NkSelect(
+            label: 'Paket türü',
+            value: _noiseType,
+            options: const ['rand', 'str', 'base64'],
+            labels: const {'rand': 'Rastgele bayt', 'str': 'Metin', 'base64': 'Base64'},
+            onChanged: (v) => setState(() {
+              _noiseType = v;
+              if (v == 'rand' && !_range.hasMatch(_noisePacket.text.trim())) _noisePacket.text = '10-20';
+            }),
+          ),
+          NkField(
+            label: _noiseType == 'rand' ? 'Paket boyutu (bayt)' : 'Paket içeriği',
+            controller: _noisePacket,
+            hint: _noiseType == 'rand' ? '10-20' : (_noiseType == 'str' ? 'merhaba' : 'aGVsbG8='),
+            mono: true,
+          ),
+          NkField(label: 'Gecikme (ms)', controller: _noiseDelay, hint: '10-16', mono: true),
           const SizedBox(height: NkSpace.xl),
           NkPillButton(label: 'KAYDET', icon: Icons.check_rounded, onPressed: _save),
         ],

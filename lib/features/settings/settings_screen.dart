@@ -100,6 +100,27 @@ class SettingsScreen extends ConsumerWidget {
                 if (v != null && v.startsWith('http')) set((x) => x.copyWith(testUrl: v));
               },
             ),
+            NkValueTile(
+              icon: Icons.network_ping_rounded,
+              title: 'Otomatik ping',
+              value: s.autoPingSeconds == 0 ? 'Kapalı' : '${s.autoPingSeconds} sn',
+              subtitle: 'Bağlıyken tünel üzerinden düzenli istek atar, bağlantıyı canlı tutar (0 = kapalı)',
+              onTap: () => number('Otomatik ping aralığı (sn)', s.autoPingSeconds, 0, 3600,
+                  (v) => set((x) => x.copyWith(autoPingSeconds: v == 0 ? 0 : v.clamp(5, 3600)))),
+            ),
+            if (s.autoPingSeconds > 0)
+              NkValueTile(
+                title: 'Otomatik ping adresi',
+                value: s.autoPingUrl.trim().isEmpty ? 'Gecikme testi adresi' : (Uri.tryParse(s.autoPingUrl)?.host ?? s.autoPingUrl),
+                onTap: () async {
+                  final v = await nkPrompt(context,
+                      title: 'Otomatik ping adresi',
+                      initial: s.autoPingUrl,
+                      helper: 'Boş bırakılırsa gecikme testi adresi kullanılır');
+                  if (v == null) return;
+                  if (v.trim().isEmpty || v.trim().startsWith('http')) set((x) => x.copyWith(autoPingUrl: v.trim()));
+                },
+              ),
           ]),
           NkSection(title: 'Yönlendirme', children: [
             NkValueTile(
@@ -171,9 +192,14 @@ class SettingsScreen extends ConsumerWidget {
           NkSection(title: 'Gelişmiş', children: [
             NkValueTile(
               icon: Icons.call_split_rounded,
-              title: 'TLS fragment',
-              value: s.fragment ? 'Açık' : 'Kapalı',
-              subtitle: 'DPI atlatma: TLS el sıkışmasını parçalara böler',
+              title: 'Fragment ve gürültü',
+              value: switch ((s.fragment, s.noise)) {
+                (true, true) => 'İkisi de açık',
+                (true, false) => 'Fragment açık',
+                (false, true) => 'Gürültü açık',
+                _ => 'Kapalı',
+              },
+              subtitle: 'DPI atlatma: TLS el sıkışmasını böler, sahte UDP paketi ekler',
               onTap: () => context.push('/settings/fragment'),
             ),
             NkSwitchTile(

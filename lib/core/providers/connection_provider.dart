@@ -12,6 +12,7 @@ import '../services/vpn_channel.dart';
 import 'config_list_provider.dart';
 import 'latency_provider.dart';
 import 'settings_provider.dart';
+import 'usage_provider.dart';
 
 enum LogLevel { info, ok, warn, error }
 
@@ -19,7 +20,28 @@ enum LogLevel { info, ok, warn, error }
 /// plus SSH, which the SSH engine dials through the front profile.
 bool canChain(VpnConfig c) => c.info.engine == 'xray' || c.protocol == 'ssh';
 
-/// Options sent to the engine for [cfg]: user settings plus the chain (front) profile.
+/// Profiles that can share traffic in one load-balanced connection (Xray balancer).
+bool canBalance(VpnConfig c) => c.info.engine == 'xray' && c.info.ready;
+
+/// Load-balance strategies (Xray balancer types) with their Turkish labels.
+const kBalanceStrategies = {
+  'leastPing': 'En düşük gecikme',
+  'roundRobin': 'Sırayla',
+  'random': 'Rastgele',
+};
+
+/// The other profiles [cfg] shares its traffic with (its `balanceWith` setting).
+List<VpnConfig> balanceMembers(VpnConfig cfg, List<VpnConfig> all) {
+  if (!canBalance(cfg)) return const [];
+  final raw = cfg.settings['balanceWith'];
+  final ids = raw is List
+      ? raw.map((e) => e.toString()).toSet()
+      : raw.toString().split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+  return all.where((f) => ids.contains(f.id) && f.id != cfg.id && canBalance(f)).toList();
+}
+
+/// Options sent to the engine for [cfg]: user settings plus the chain (front) profile
+/// or the load-balanced group.
 Map<String, dynamic> nativeOptionsFor(AppSettings s, List<VpnConfig> all, VpnConfig cfg) {
   final o = s.toNativeOptions();
   final via = (cfg.settings['chainVia'] ?? '').toString();
@@ -29,6 +51,17 @@ Map<String, dynamic> nativeOptionsFor(AppSettings s, List<VpnConfig> all, VpnCon
         o['chain'] = {'protocol': f.protocol, 'host': f.host, 'port': f.port, 'settings': f.settings};
       }
     }
+  }
+  final members = o['chain'] == null ? balanceMembers(cfg, all) : const <VpnConfig>[];
+  if (members.isNotEmpty) {
+    final strategy = (cfg.settings['balanceStrategy'] ?? '').toString();
+    o['balance'] = {
+      'strategy': kBalanceStrategies.containsKey(strategy) ? strategy : 'leastPing',
+      'probeUrl': s.testUrl,
+      'members': [
+        for (final f in members) {'protocol': f.protocol, 'host': f.host, 'port': f.port, 'settings': f.settings},
+      ],
+    };
   }
   return o;
 }
@@ -116,7 +149,12 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
     if (VpnChannel.isSupported) {
       _eventSub = VpnChannel.events.listen(_onEvent, cancelOnError: false);
       VpnChannel.getStatus().then((s) {
-        if (s == 'connected' && mounted) _onConnected();
+        if (s == 'connected' && mounted) {
+          // The tunnel ran while the app was closed: its first byte count was partly
+          // counted already, so it only sets the baseline for the usage total.
+          _usageBaseline = true;
+          _onConnected();
+        }
       }).catchError((_) {});
     }
   }
@@ -128,6 +166,7 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
   Timer? _connectTimeout;
   Timer? _simTimer;
   bool _wantConnected = false;
+  bool _usageBaseline = false;
   int _retries = 0;
   static const _historyLength = 40;
 
@@ -182,6 +221,7 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
       if (sni.isNotEmpty) _log(LogLevel.info, 'SNI: $sni');
     }
     if (settings.fragment) _log(LogLevel.info, 'TLS fragment açık (${settings.fragmentLength} / ${settings.fragmentInterval} ms)');
+    if (settings.noise) _log(LogLevel.info, 'Gürültü açık (${settings.noiseType}, ${settings.noiseDelay} ms)');
     if (settings.mux) _log(LogLevel.info, 'Mux açık (eşzamanlılık ${settings.muxConcurrency})');
     if (settings.appMode != 'all') _log(LogLevel.info, 'Uygulama filtresi: ${settings.appModeLabel} (${settings.apps.length})');
 
@@ -193,6 +233,9 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
     try {
       final options = nativeOptionsFor(settings, _ref.read(configListProvider), cfg);
       if (options['chain'] != null) _log(LogLevel.info, 'Zincir: önce ön profil üzerinden bağlanılıyor');
+      if (options['balance'] case {'members': final List m, 'strategy': final String st}) {
+        _log(LogLevel.info, 'Yük dengeleme: ${m.length + 1} sunucu (${kBalanceStrategies[st] ?? st})');
+      }
       await VpnChannel.connect(cfg, options);
       _connectTimeout?.cancel();
       _connectTimeout = Timer(const Duration(seconds: 25), () {
@@ -256,10 +299,11 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
 
   Future<void> measureLatency() async {
     if (!state.isConnected) return;
-    final ms = await NetTools.urlTest(_ref.read(settingsProvider).testUrl);
+    final url = _ref.read(settingsProvider).pingUrl;
+    final ms = await NetTools.urlTest(url);
     if (!mounted || !state.isConnected) return;
     state = state.copyWith(latency: ms);
-    if (ms < 0) _log(LogLevel.warn, 'Gecikme testi başarısız (${_ref.read(settingsProvider).testUrl})');
+    if (ms < 0) _log(LogLevel.warn, 'Ping başarısız ($url)');
   }
 
   void clearLogs() => state = state.copyWith(logs: const []);
@@ -317,12 +361,14 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
     });
     _latencyTimer?.cancel();
     Future<void>.delayed(const Duration(milliseconds: 1500), measureLatency);
-    _latencyTimer = Timer.periodic(const Duration(seconds: 20), (_) => measureLatency());
+    final every = _ref.read(settingsProvider).autoPingSeconds;
+    if (every > 0) _latencyTimer = Timer.periodic(Duration(seconds: every), (_) => measureLatency());
     if (!VpnChannel.isSupported) _startSimulation();
   }
 
   void _onDisconnected() {
     _stopTimers();
+    _ref.read(usageProvider.notifier).flush();
     final wasWanted = _wantConnected;
     state = state.copyWith(
       status: ConnectionStatus.disconnected,
@@ -366,11 +412,19 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
       return n.length > _historyLength ? n.sublist(n.length - _historyLength) : n;
     }
 
+    final downTotal = rx ?? state.downTotal + down * 2;
+    final upTotal = tx ?? state.upTotal + up * 2;
+    // Lifetime counter: only what this connection added since the last event.
+    if (_usageBaseline) {
+      _usageBaseline = false;
+    } else if (!kShots) {
+      _ref.read(usageProvider.notifier).add(downTotal - state.downTotal, upTotal - state.upTotal);
+    }
     state = state.copyWith(
       downSpeed: down,
       upSpeed: up,
-      downTotal: rx ?? state.downTotal + down * 2,
-      upTotal: tx ?? state.upTotal + up * 2,
+      downTotal: downTotal,
+      upTotal: upTotal,
       downHistory: push(state.downHistory, down),
       upHistory: push(state.upHistory, up),
     );

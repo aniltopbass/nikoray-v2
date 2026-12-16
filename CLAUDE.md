@@ -125,6 +125,12 @@ SSH chaining (an SSH profile with `chainVia`): Xray starts first and exposes the
 profile as a SOCKS inbound on 127.0.0.1:10811 (`HelperEngines.CHAIN_PORT`, tag `chain-in`);
 nikotunnel then dials the SSH server through it (`upstream` in its config).
 
+Load balancing (a profile's `balanceWith` / `balanceStrategy` settings): the other Xray
+profiles become extra outbounds tagged `proxy-b1`, `proxy-b2`…, and an Xray balancer (`lb`,
+selector `proxy`, with an observatory) takes every rule that used to go to `proxy` plus a
+final catch-all rule. Not combined with a chain or a helper-engine protocol. Keep other
+outbound tags from starting with `proxy`, or the balancer will pick them too.
+
 These ports are hard-coded on both sides (`VpnChannel.localHttpPort`,
 `NikoVpnService.SOCKS5_PORT/HTTP_PORT`, `HelperEngines.HELPER_PORT/CHAIN_PORT`). Change them together.
 
