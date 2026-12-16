@@ -35,6 +35,20 @@ class ToolsScreen extends ConsumerWidget {
               onTap: () => go('/tools/tcp-ping'),
             ),
             NkTile(
+              icon: Icons.timer_outlined,
+              iconColor: NkColors.info,
+              title: 'HTTP ping',
+              subtitle: 'Art arda HTTP isteği: yanıt kodu ve süre',
+              onTap: () => go('/tools/http-ping'),
+            ),
+            NkTile(
+              icon: Icons.radar_rounded,
+              iconColor: NkColors.info,
+              title: 'Port tarayıcı',
+              subtitle: 'Sunucunuzda hangi portların açık olduğunu bulun',
+              onTap: () => go('/tools/port-scan'),
+            ),
+            NkTile(
               icon: Icons.dns_outlined,
               iconColor: NkColors.info,
               title: 'DNS sorgu',

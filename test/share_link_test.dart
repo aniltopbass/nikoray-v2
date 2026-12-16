@@ -103,6 +103,19 @@ void main() {
     }
   });
 
+  test('ssh link keeps payload and response replacer rules', () {
+    final link = 'ssh://u:p@203.0.113.5:80?mode=payload'
+        '&payload=${Uri.encodeQueryComponent('CONNECT [host_port] [protocol][crlf][crlf]')}'
+        '&resp=${Uri.encodeQueryComponent('HTTP/1.1 400 Bad Request => HTTP/1.1 200 OK')}&strict=1#S';
+    final a = ShareLink.parse(link)!;
+    expect(a.settings['responseRules'], 'HTTP/1.1 400 Bad Request => HTTP/1.1 200 OK');
+    expect(a.settings['strictResponse'], true);
+    final b = ShareLink.parse(ShareLink.toLink(a)!)!;
+    expect(b.settings['payload'], a.settings['payload']);
+    expect(b.settings['responseRules'], a.settings['responseRules']);
+    expect(b.settings['strictResponse'], true);
+  });
+
   test('parseMany decodes a base64 subscription body', () {
     final body = base64.encode(utf8.encode([
       'trojan://pw@a.example:443#1',

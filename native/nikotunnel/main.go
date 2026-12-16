@@ -50,6 +50,13 @@ type TLSConfig struct {
 	AfterPayload bool   `json:"afterPayload"` // payload → TLS instead of TLS → payload
 }
 
+// ResponseRule rewrites a proxy / WebSocket response status line before it is judged
+// (NetMod "response replacer"). Find is matched as plain text.
+type ResponseRule struct {
+	Find    string `json:"find"`
+	Replace string `json:"replace"`
+}
+
 type Config struct {
 	Mode    string        `json:"mode"`
 	Listen  string        `json:"listen"`
@@ -60,6 +67,10 @@ type Config struct {
 	UA      string        `json:"ua"`
 	DNSTT   client.Config `json:"dnstt"`
 	DNS     string        `json:"dns"` // resolver used for host names, e.g. 1.1.1.1:53
+
+	// Response handling for payload / WebSocket modes.
+	ResponseRules  []ResponseRule `json:"responseRules"`
+	StrictResponse bool           `json:"strictResponse"` // fail unless the final response is 101 or 2xx
 }
 
 var outMu sync.Mutex

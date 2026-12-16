@@ -423,3 +423,237 @@ class _SpeedTestState extends ConsumerState<SpeedTestScreen> {
     ]);
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HTTP ping (NetMod "HTTP Ping")
+// ─────────────────────────────────────────────────────────────────────────────
+
+class HttpPingScreen extends ConsumerStatefulWidget {
+  const HttpPingScreen({super.key});
+  @override
+  ConsumerState<HttpPingScreen> createState() => _HttpPingState();
+}
+
+class _HttpPingState extends ConsumerState<HttpPingScreen> {
+  final _url = TextEditingController(text: 'www.google.com');
+  String _method = 'HEAD';
+  int _count = 5;
+  bool _tunnel = true;
+  bool _busy = false;
+  bool _stop = false;
+  final List<NkLine> _out = [];
+
+  Future<void> _run() async {
+    if (_busy) {
+      setState(() => _stop = true);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final url = _url.text.trim();
+    if (url.isEmpty) return;
+    final viaTunnel = useTunnel(ref, _tunnel);
+    setState(() {
+      _busy = true;
+      _stop = false;
+      _out
+        ..clear()
+        ..add(NkLine('▸ $_method $url — $_count istek${viaTunnel ? '  (tünel)' : ''}', NkColors.text3));
+    });
+    final times = <int>[];
+    var sent = 0;
+    for (var i = 1; i <= _count && !_stop; i++) {
+      sent++;
+      final r = await NetTools.httpCheck(url, method: _method, viaTunnel: viaTunnel);
+      if (!mounted) return;
+      final ms = r.elapsed.inMilliseconds;
+      setState(() {
+        if (r.error != null) {
+          _out.add(NkLine('#$i  hata: ${r.error}', NkColors.danger));
+        } else {
+          times.add(ms);
+          _out.add(NkLine('#$i  HTTP ${r.statusCode}  ·  $ms ms', NkColors.latency(ms)));
+        }
+      });
+      if (i < _count) await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (times.isEmpty) {
+        _out.add(const NkLine('Sonuç: yanıt yok (%100 kayıp)', NkColors.danger));
+      } else {
+        final avg = times.reduce((a, b) => a + b) ~/ times.length;
+        final loss = ((sent - times.length) * 100 / sent).round();
+        _out.add(NkLine('Sonuç: min ${times.reduce(min)} · ort $avg · maks ${times.reduce(max)} ms · %$loss kayıp',
+            NkColors.text));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _stop = true;
+    _url.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ToolPage(title: 'HTTP ping', children: [
+      NkField(label: 'Host veya URL', controller: _url, keyboard: TextInputType.url, hint: 'www.example.com'),
+      NkSegmented<String>(
+        value: _method,
+        items: const {'HEAD': 'HEAD', 'GET': 'GET'},
+        onChanged: (v) => setState(() => _method = v),
+      ),
+      const SizedBox(height: NkSpace.sm),
+      NkSegmented<int>(
+        value: _count,
+        items: const {5: '5 istek', 10: '10 istek', 20: '20 istek'},
+        onChanged: (v) => setState(() => _count = v),
+      ),
+      const SizedBox(height: NkSpace.md),
+      TunnelSwitch(value: _tunnel, onChanged: (v) => setState(() => _tunnel = v)),
+      const SizedBox(height: NkSpace.md),
+      NkPillButton(
+        label: _busy ? 'DURDUR' : 'BAŞLAT',
+        icon: _busy ? Icons.stop_rounded : Icons.play_arrow_rounded,
+        onPressed: _run,
+      ),
+      const SizedBox(height: NkSpace.lg),
+      Expanded(child: NkConsole(lines: _out, emptyText: 'Her isteğin yanıt kodu ve süresi ölçülür')),
+    ]);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Port scanner (NetMod pentest tools)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Ports a VPN / tunnel server usually listens on.
+const kCommonPorts = [
+  21, 22, 53, 80, 109, 143, 443, 444, 1080, 1194, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096,
+  3128, 7300, 8080, 8443, 8880, 8888, 9443, 36712, 51820,
+];
+
+/// Parses "22, 80, 8000-8010" into a sorted port list; returns null when it is invalid
+/// or longer than [limit].
+List<int>? parsePorts(String text, {int limit = 1024}) {
+  final out = <int>{};
+  for (final part in text.split(RegExp(r'[\s,;]+')).where((p) => p.isNotEmpty)) {
+    final m = RegExp(r'^(\d{1,5})(?:-(\d{1,5}))?$').firstMatch(part);
+    if (m == null) return null;
+    final a = int.parse(m.group(1)!);
+    final b = int.parse(m.group(2) ?? m.group(1)!);
+    if (a < 1 || b > 65535 || b < a) return null;
+    for (var p = a; p <= b; p++) {
+      out.add(p);
+      if (out.length > limit) return null;
+    }
+  }
+  return out.isEmpty ? null : (out.toList()..sort());
+}
+
+class PortScanScreen extends StatefulWidget {
+  const PortScanScreen({super.key});
+  @override
+  State<PortScanScreen> createState() => _PortScanState();
+}
+
+class _PortScanState extends State<PortScanScreen> {
+  final _host = TextEditingController();
+  final _ports = TextEditingController(text: kCommonPorts.join(', '));
+  bool _busy = false;
+  bool _stop = false;
+  int _done = 0;
+  int _total = 0;
+  final List<NkLine> _out = [];
+
+  Future<void> _run() async {
+    if (_busy) {
+      setState(() => _stop = true);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    final host = _host.text.trim();
+    if (host.isEmpty) return;
+    final ports = parsePorts(_ports.text);
+    if (ports == null) {
+      nkToast(context, 'Port listesi geçersiz (en fazla 1024 port, örn. 22, 80, 8000-8010)');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _stop = false;
+      _done = 0;
+      _total = ports.length;
+      _out
+        ..clear()
+        ..add(NkLine('▸ $host — ${ports.length} port taranıyor', NkColors.text3));
+    });
+    final open = <int>[];
+    var next = 0;
+    Future<void> worker() async {
+      while (!_stop && next < ports.length) {
+        final p = ports[next++];
+        final ms = await NetTools.tcpPing(host, p, timeout: const Duration(milliseconds: 1500));
+        if (!mounted) return;
+        setState(() {
+          _done++;
+          if (ms >= 0) {
+            open.add(p);
+            _out.add(NkLine('✓ $p açık  ·  $ms ms', NkColors.success));
+          }
+        });
+      }
+    }
+
+    await Future.wait(List.generate(min(16, ports.length), (_) => worker()));
+    if (!mounted) return;
+    open.sort();
+    setState(() {
+      _busy = false;
+      _out.add(NkLine(
+          open.isEmpty
+              ? 'Sonuç: açık port bulunamadı ($_done/$_total tarandı)'
+              : 'Sonuç: ${open.length} açık port — ${open.join(', ')}',
+          open.isEmpty ? NkColors.warning : NkColors.text));
+    });
+  }
+
+  @override
+  void dispose() {
+    _stop = true;
+    _host.dispose();
+    _ports.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ToolPage(title: 'Port tarayıcı', children: [
+      NkField(label: 'Sunucu adresi', controller: _host, keyboard: TextInputType.url, hint: 'sunucu.example.com'),
+      NkField(
+        label: 'Portlar',
+        controller: _ports,
+        mono: true,
+        maxLines: 2,
+        helper: 'Virgülle veya aralıkla: 22, 80, 8000-8010',
+        suffix: IconButton(
+          tooltip: 'Yaygın portlar',
+          icon: const Icon(Icons.restart_alt_rounded, size: 20),
+          onPressed: () => setState(() => _ports.text = kCommonPorts.join(', ')),
+        ),
+      ),
+      NkPillButton(
+        label: _busy ? 'DURDUR  $_done/$_total' : 'TARA',
+        icon: _busy ? Icons.stop_rounded : Icons.radar_rounded,
+        onPressed: _run,
+      ),
+      const SizedBox(height: NkSpace.sm),
+      Text('Yalnızca kendi sunucularınızı veya izinli olduğunuz adresleri tarayın.', style: NkText.caption),
+      const SizedBox(height: NkSpace.md),
+      Expanded(child: NkConsole(lines: _out, emptyText: 'Açık portlar burada listelenir')),
+    ]);
+  }
+}

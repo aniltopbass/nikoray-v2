@@ -251,6 +251,16 @@ object HelperEngines {
                 .put("ssh", ssh)
                 .put("payload", str(s, "payload"))
                 .put("ua", str(s, "userAgent"))
+        // Response replacer: one rule per line, "find => replace".
+        val rules = JSONArray()
+        str(s, "responseRules").lines().forEach { line ->
+            val i = line.indexOf("=>")
+            if (i > 0) {
+                val find = line.substring(0, i).trim()
+                if (find.isNotEmpty()) rules.put(JSONObject().put("find", find).put("replace", line.substring(i + 2).trim()))
+            }
+        }
+        root.put("responseRules", rules).put("strictResponse", bool(s, "strictResponse"))
         val proxyHost = str(s, "proxyHost")
         if (proxyHost.isNotEmpty()) {
             root.put(

@@ -69,6 +69,8 @@ final appRouter = GoRouter(
     ),
     GoRoute(path: '/tools/host-checker', builder: (c, s) => const HostCheckerScreen()),
     GoRoute(path: '/tools/tcp-ping', builder: (c, s) => const TcpPingScreen()),
+    GoRoute(path: '/tools/http-ping', builder: (c, s) => const HttpPingScreen()),
+    GoRoute(path: '/tools/port-scan', builder: (c, s) => const PortScanScreen()),
     GoRoute(path: '/tools/dns', builder: (c, s) => const DnsLookupScreen()),
     GoRoute(path: '/tools/ip-info', builder: (c, s) => const IpInfoScreen()),
     GoRoute(path: '/tools/speed', builder: (c, s) => const SpeedTestScreen()),

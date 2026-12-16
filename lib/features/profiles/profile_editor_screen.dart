@@ -38,6 +38,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   String _dnsTransport = 'udp';
   String _congestion = 'bbr';
   String _chainVia = '';
+  bool _strictResponse = false;
 
   static const _payloadTemplates = {
     'payload': 'CONNECT [host_port] [protocol][crlf]Host: bug.example.com[crlf]'
@@ -87,6 +88,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     c('proxyPort', v('proxyPort', '8080'));
     c('udpgw', o == null ? '127.0.0.1:7300' : v('udpgw'));
     c('userAgent', v('userAgent'));
+    c('responseRules', v('responseRules'));
     c('nsDomain', v('nsDomain'));
     c('pubKey', v('pubKey'));
     c('dnsResolver', v('dnsResolver', '8.8.8.8:53'));
@@ -115,6 +117,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     _dnsTransport = v('dnsTransport', 'udp');
     _congestion = v('congestion', 'bbr');
     _chainVia = v('chainVia');
+    _strictResponse = s['strictResponse'] == true;
   }
 
   @override
@@ -171,6 +174,8 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           'sslAfterPayload': _sshMode == 'ssl-payload' && _sslAfter,
           'udpgw': t('udpgw'),
           'userAgent': t('userAgent'),
+          'responseRules': usesPayload ? _c['responseRules']!.text.trim() : '',
+          'strictResponse': usesPayload && _strictResponse,
         });
       case 'slowdns':
         base.addAll({
@@ -454,6 +459,26 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                     onChanged: (v) => setState(() => _sslAfter = v),
                   ),
               ]),
+            ),
+            const SizedBox(height: NkSpace.md),
+          ],
+          if (usesPayload) ...[
+            const NkFormLabel('Yanıt değiştirici'),
+            NkField(
+              label: 'Kurallar (isteğe bağlı)',
+              controller: c('responseRules'),
+              mono: true,
+              maxLines: 3,
+              hint: 'HTTP/1.1 400 Bad Request => HTTP/1.1 200 OK',
+              helper: 'Her satıra bir kural: aranan => yeni. Sunucu yanıtı denetlenmeden önce değiştirilir.',
+            ),
+            NkGlass(
+              child: NkSwitchTile(
+                title: 'Yanıtı denetle',
+                subtitle: 'Yanıt 101 veya 2xx değilse bağlantıyı kurma',
+                value: _strictResponse,
+                onChanged: (v) => setState(() => _strictResponse = v),
+              ),
             ),
             const SizedBox(height: NkSpace.md),
           ],
