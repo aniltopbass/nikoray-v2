@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/models/protocols.dart';
 import '../../core/models/vpn_config.dart';
 import '../../core/providers/config_list_provider.dart';
+import '../../core/providers/connection_provider.dart';
 import '../../core/services/locked_profiles.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/ui/components.dart';
@@ -38,6 +39,8 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   String _dnsTransport = 'udp';
   String _congestion = 'bbr';
   String _chainVia = '';
+  Set<String> _balanceWith = {};
+  String _balanceStrategy = 'leastPing';
   bool _strictResponse = false;
 
   static const _payloadTemplates = {
@@ -117,6 +120,8 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     _dnsTransport = v('dnsTransport', 'udp');
     _congestion = v('congestion', 'bbr');
     _chainVia = v('chainVia');
+    _balanceWith = o == null ? {} : balanceMembers(o, ref.read(configListProvider)).map((x) => x.id).toSet();
+    _balanceStrategy = kBalanceStrategies.containsKey(v('balanceStrategy')) ? v('balanceStrategy') : 'leastPing';
     _strictResponse = s['strictResponse'] == true;
   }
 
@@ -218,6 +223,13 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         });
     }
     if (info.engine == 'xray' || _protocol == 'ssh') base['chainVia'] = _chainVia;
+    if (info.engine == 'xray') {
+      base['balanceWith'] = _balanceWith.toList();
+      base['balanceStrategy'] = _balanceStrategy;
+    } else {
+      base.remove('balanceWith');
+      base.remove('balanceStrategy');
+    }
     if (info.hasTransport) {
       base.addAll({
         'network': _network,
@@ -331,6 +343,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             if (info.hasTransport) ..._transport(),
             if (info.hasTransport) ..._securityFields(),
             if (info.engine == 'xray' || _protocol == 'ssh') ..._chainField(),
+            if (info.engine == 'xray') ..._balanceField(),
             const SizedBox(height: NkSpace.xl),
             NkPillButton(label: 'KAYDET', icon: Icons.check_rounded, onPressed: _save),
           ],
@@ -426,7 +439,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
               controller: c('payload'),
               mono: true,
               maxLines: 6,
-              helper: '[host_port] [host] [port] [protocol] [crlf] [ua] [split] [delay_split]',
+              helper: '[host_port] [host] [port] [protocol] [crlf] [ua] [split] [delay_split] [rotate=a;b] [random=a;b]',
               suffix: IconButton(
                 tooltip: 'Şablon',
                 icon: const Icon(Icons.auto_fix_high_rounded, size: 20),
@@ -591,6 +604,50 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         labels: {'': 'Yok', for (final x in others) x.id: x.name},
         onChanged: (v) => setState(() => _chainVia = v),
       ),
+    ];
+  }
+
+  /// HTTP Custom "load balance": spread traffic over this and the chosen profiles.
+  List<Widget> _balanceField() {
+    final others = ref
+        .read(configListProvider)
+        .where((x) => x.id != _orig?.id && canBalance(x))
+        .toList();
+    if (others.isEmpty) return const [];
+    return [
+      const NkFormLabel('Yük dengeleme'),
+      Text(
+        _chainVia.isNotEmpty
+            ? 'Zincir seçiliyken yük dengeleme kullanılmaz.'
+            : 'Seçtiğin profiller bu profille birlikte tek bağlantıda kullanılır; '
+                'trafik aralarında paylaştırılır, biri düşerse diğerlerine geçer.',
+        style: NkText.caption.copyWith(color: NkColors.text3),
+      ),
+      const SizedBox(height: NkSpace.sm),
+      Wrap(
+        spacing: NkSpace.sm,
+        runSpacing: NkSpace.sm,
+        children: [
+          for (final x in others)
+            FilterChip(
+              label: Text(x.name, overflow: TextOverflow.ellipsis),
+              selected: _balanceWith.contains(x.id),
+              onSelected: _chainVia.isNotEmpty
+                  ? null
+                  : (on) => setState(() => on ? _balanceWith.add(x.id) : _balanceWith.remove(x.id)),
+            ),
+        ],
+      ),
+      if (_balanceWith.isNotEmpty && _chainVia.isEmpty) ...[
+        const SizedBox(height: NkSpace.md),
+        NkSelect(
+          label: 'Dağıtma yöntemi',
+          value: _balanceStrategy,
+          options: kBalanceStrategies.keys.toList(),
+          labels: kBalanceStrategies,
+          onChanged: (v) => setState(() => _balanceStrategy = v),
+        ),
+      ],
     ];
   }
 

@@ -125,6 +125,8 @@ class NikoVpnService : VpnService() {
                     xrayOptions.remove("chain")
                 }
                 xrayOptions.optJSONObject("fragment")?.put("enabled", false)
+                xrayOptions.optJSONObject("noise")?.put("enabled", false)
+                xrayOptions.remove("balance")
                 xrayOptions.optJSONObject("mux")?.put("enabled", false)
                 if (HelperEngines.isSshFamily(protocol)) {
                     // DNS over TCP: works through SSH even without udpgw.

@@ -31,6 +31,12 @@ class AppSettings {
     this.directTr = false,
     this.subAutoUpdateHours = 12,
     this.connectOnBoot = false,
+    this.noise = false,
+    this.noiseType = 'rand',
+    this.noisePacket = '10-20',
+    this.noiseDelay = '10-16',
+    this.autoPingSeconds = 20,
+    this.autoPingUrl = '',
   });
 
   final bool autoReconnect;
@@ -69,6 +75,23 @@ class AppSettings {
   final int subAutoUpdateHours;
   final bool connectOnBoot;
 
+  /// HTTP Custom "V2Ray noise": junk UDP packets before the real ones (Xray freedom noises).
+  final bool noise;
+
+  /// rand | str | base64
+  final String noiseType;
+
+  /// rand: a length or range in bytes ("10-20"); str/base64: the packet content.
+  final String noisePacket;
+  final String noiseDelay;
+
+  /// HTTP Custom "Auto Ping": while connected, request [autoPingUrl] (or [testUrl])
+  /// through the tunnel every N seconds. 0 = off.
+  final int autoPingSeconds;
+  final String autoPingUrl;
+
+  String get pingUrl => autoPingUrl.trim().isEmpty ? testUrl : autoPingUrl.trim();
+
   static List<String> splitList(String s) =>
       s.split(RegExp(r'[\s,;]+')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
@@ -105,6 +128,12 @@ class AppSettings {
         'logLevel': logLevel,
         'blockAds': blockAds,
         'directTr': directTr,
+        'noise': {
+          'enabled': noise,
+          'type': noiseType,
+          'packet': noisePacket,
+          'delay': noiseDelay,
+        },
       };
 
   AppSettings copyWith({
@@ -137,6 +166,12 @@ class AppSettings {
     bool? directTr,
     int? subAutoUpdateHours,
     bool? connectOnBoot,
+    bool? noise,
+    String? noiseType,
+    String? noisePacket,
+    String? noiseDelay,
+    int? autoPingSeconds,
+    String? autoPingUrl,
   }) =>
       AppSettings(
         autoReconnect: autoReconnect ?? this.autoReconnect,
@@ -168,6 +203,12 @@ class AppSettings {
         directTr: directTr ?? this.directTr,
         subAutoUpdateHours: subAutoUpdateHours ?? this.subAutoUpdateHours,
         connectOnBoot: connectOnBoot ?? this.connectOnBoot,
+        noise: noise ?? this.noise,
+        noiseType: noiseType ?? this.noiseType,
+        noisePacket: noisePacket ?? this.noisePacket,
+        noiseDelay: noiseDelay ?? this.noiseDelay,
+        autoPingSeconds: autoPingSeconds ?? this.autoPingSeconds,
+        autoPingUrl: autoPingUrl ?? this.autoPingUrl,
       );
 
   Map<String, dynamic> toJson() => {
@@ -200,6 +241,12 @@ class AppSettings {
         'directTr': directTr,
         'subAutoUpdateHours': subAutoUpdateHours,
         'connectOnBoot': connectOnBoot,
+        'noise': noise,
+        'noiseType': noiseType,
+        'noisePacket': noisePacket,
+        'noiseDelay': noiseDelay,
+        'autoPingSeconds': autoPingSeconds,
+        'autoPingUrl': autoPingUrl,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> j) {
@@ -236,6 +283,12 @@ class AppSettings {
       directTr: j['directTr'] as bool? ?? d.directTr,
       subAutoUpdateHours: (j['subAutoUpdateHours'] as num?)?.toInt() ?? d.subAutoUpdateHours,
       connectOnBoot: j['connectOnBoot'] as bool? ?? d.connectOnBoot,
+      noise: j['noise'] as bool? ?? d.noise,
+      noiseType: j['noiseType'] as String? ?? d.noiseType,
+      noisePacket: j['noisePacket'] as String? ?? d.noisePacket,
+      noiseDelay: j['noiseDelay'] as String? ?? d.noiseDelay,
+      autoPingSeconds: (j['autoPingSeconds'] as num?)?.toInt() ?? d.autoPingSeconds,
+      autoPingUrl: j['autoPingUrl'] as String? ?? d.autoPingUrl,
     );
   }
 }

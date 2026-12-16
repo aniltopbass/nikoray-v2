@@ -18,6 +18,11 @@ object XrayConfigBuilder {
     private const val TAG_FRAGMENT = "fragment"
     private const val TAG_CHAIN = "chain-front"
     private const val TAG_CHAIN_IN = "chain-in"
+    private const val TAG_BALANCER = "lb"
+
+    /** Protocols Xray itself can dial, so they can be members of a load-balanced group. */
+    private val XRAY_PROTOCOLS = setOf("vmess", "vless", "trojan", "shadowsocks", "socks", "http", "wireguard")
+    private val BALANCE_STRATEGIES = setOf("leastPing", "random", "roundRobin")
 
     private val PRIVATE_CIDRS =
         listOf(
@@ -75,32 +80,60 @@ object XrayConfigBuilder {
             dialTarget = front
         }
 
-        val frag = opt.optJSONObject("fragment")
-        if (frag != null && frag.optBoolean("enabled") && normalizeProtocol(dialTarget.optString("protocol")) != "wireguard") {
-            outbounds.put(
-                JSONObject()
-                    .put("tag", TAG_FRAGMENT)
-                    .put("protocol", "freedom")
-                    .put(
-                        "settings",
-                        JSONObject().put(
-                            "fragment",
-                            JSONObject()
-                                .put("packets", frag.optString("packets", "tlshello"))
-                                .put("length", frag.optString("length", "100-200"))
-                                .put("interval", frag.optString("interval", "10-20")),
-                        ),
-                    ),
-            )
+        // Load balancing (HTTP Custom "load balance"): extra profiles become outbounds tagged
+        // proxy-bN, and a balancer picks among every outbound whose tag starts with "proxy".
+        // Not combined with a proxy chain.
+        val members = mutableListOf(proxy to s)
+        if (opt.optJSONObject("chain") == null && p in XRAY_PROTOCOLS) {
+            opt.optJSONObject("balance")?.optJSONArray("members")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val m = arr.optJSONObject(i) ?: continue
+                    val mp = normalizeProtocol(m.optString("protocol"))
+                    if (mp !in XRAY_PROTOCOLS) continue
+                    val ms = mutableMapOf<String, Any?>("host" to m.optString("host"), "port" to m.optInt("port", 443))
+                    m.optJSONObject("settings")?.let { st -> st.keys().forEach { k -> ms[k] = st.get(k) } }
+                    if (str(ms, "host").isEmpty()) continue
+                    val ob = outbound(mp, ms).put("tag", "$TAG_PROXY-b${members.size}")
+                    outbounds.put(ob)
+                    members.add(ob to ms)
+                }
+            }
+        }
+        val balanced = members.size > 1
+
+        // Fragment and noise both live on one freedom outbound that the proxy dials through.
+        val frag = opt.optJSONObject("fragment")?.takeIf { it.optBoolean("enabled") }
+        val noise = noises(opt.optJSONObject("noise"))
+        if ((frag != null || noise != null) && normalizeProtocol(dialTarget.optString("protocol")) != "wireguard") {
+            val fs = JSONObject()
+            frag?.let {
+                fs.put(
+                    "fragment",
+                    JSONObject()
+                        .put("packets", it.optString("packets", "tlshello"))
+                        .put("length", it.optString("length", "100-200"))
+                        .put("interval", it.optString("interval", "10-20")),
+                )
+            }
+            noise?.let { fs.put("noises", it) }
+            outbounds.put(JSONObject().put("tag", TAG_FRAGMENT).put("protocol", "freedom").put("settings", fs))
             sockopt(dialTarget).put("dialerProxy", TAG_FRAGMENT)
+            for ((ob, _) in members.drop(1)) {
+                if (ob.optString("protocol") != "wireguard") sockopt(ob).put("dialerProxy", TAG_FRAGMENT)
+            }
         }
 
         val mux = opt.optJSONObject("mux")
-        val muxAllowed =
-            p in setOf("vmess", "vless", "trojan", "shadowsocks", "socks", "http") &&
-                str(s, "flow").isEmpty() && network(s) != "xhttp"
-        if (mux != null && mux.optBoolean("enabled") && muxAllowed) {
-            proxy.put("mux", JSONObject().put("enabled", true).put("concurrency", mux.optInt("concurrency", 8)))
+        if (mux != null && mux.optBoolean("enabled")) {
+            for ((ob, ms) in members) {
+                val mp = ob.optString("protocol")
+                val muxAllowed =
+                    mp in setOf("vmess", "vless", "trojan", "shadowsocks", "socks", "http") &&
+                        str(ms, "flow").isEmpty() && network(ms) != "xhttp"
+                if (muxAllowed) {
+                    ob.put("mux", JSONObject().put("enabled", true).put("concurrency", mux.optInt("concurrency", 8)))
+                }
+            }
         }
 
         // ── dns ─────────────────────────────────────────────────────────────
@@ -146,13 +179,48 @@ object XrayConfigBuilder {
             )
         }
 
-        return JSONObject()
+        val routing = JSONObject().put("domainStrategy", if (ipRules) "IPIfNonMatch" else "AsIs").put("rules", rules)
+        val root = JSONObject()
             .put("log", JSONObject().put("loglevel", opt.optString("logLevel", "warning")))
             .put("dns", dns)
             .put("inbounds", inbounds)
             .put("outbounds", outbounds)
-            .put("routing", JSONObject().put("domainStrategy", if (ipRules) "IPIfNonMatch" else "AsIs").put("rules", rules))
-            .toString()
+            .put("routing", routing)
+        if (balanced) {
+            val bal = opt.optJSONObject("balance")!!
+            val strategy = bal.optString("strategy", "leastPing").takeIf { it in BALANCE_STRATEGIES } ?: "leastPing"
+            // Rules that send traffic to the proxy now go to the balancer instead.
+            for (i in 0 until rules.length()) {
+                val r = rules.getJSONObject(i)
+                if (r.optString("outboundTag") == TAG_PROXY) {
+                    r.remove("outboundTag")
+                    r.put("balancerTag", TAG_BALANCER)
+                }
+            }
+            // Everything else (the old implicit default, the first outbound) goes there too.
+            rules.put(JSONObject().put("type", "field").put("network", "tcp,udp").put("balancerTag", TAG_BALANCER))
+            routing.put(
+                "balancers",
+                JSONArray().put(
+                    JSONObject()
+                        .put("tag", TAG_BALANCER)
+                        .put("selector", JSONArray().put(TAG_PROXY))
+                        .put("strategy", JSONObject().put("type", strategy))
+                        .put("fallbackTag", TAG_PROXY),
+                ),
+            )
+            // Every strategy needs the observatory (Xray refuses the balancer without it);
+            // it also lets random / roundRobin skip members that are down.
+            root.put(
+                "observatory",
+                JSONObject()
+                    .put("subjectSelector", JSONArray().put(TAG_PROXY))
+                    .put("probeUrl", bal.optString("probeUrl").ifEmpty { "https://www.gstatic.com/generate_204" })
+                    .put("probeInterval", "30s")
+                    .put("enableConcurrency", true),
+            )
+        }
+        return root.toString()
     }
 
     // ── inbound ─────────────────────────────────────────────────────────────
@@ -373,10 +441,28 @@ object XrayConfigBuilder {
         s: Map<String, Any?>,
         opt: JSONObject,
     ): String {
-        val root = JSONObject(build(protocol, s, 0, 0, opt))
+        // A delay test measures this one profile, never its load-balanced group.
+        val testOpt = JSONObject(opt.toString()).apply { remove("balance") }
+        val root = JSONObject(build(protocol, s, 0, 0, testOpt))
         root.put("inbounds", JSONArray())
         root.put("log", JSONObject().put("loglevel", "none"))
         return root.toString()
+    }
+
+    /**
+     * Xray freedom "noises" (HTTP Custom "V2Ray noise"): junk UDP packets sent before the
+     * real ones. Option: noise {enabled, type: rand|str|base64, packet, delay}.
+     */
+    private fun noises(n: JSONObject?): JSONArray? {
+        if (n == null || !n.optBoolean("enabled")) return null
+        val type = n.optString("type", "rand").takeIf { it in setOf("rand", "str", "base64") } ?: "rand"
+        val packet = n.optString("packet").trim().ifEmpty { if (type == "rand") "10-20" else return null }
+        return JSONArray().put(
+            JSONObject()
+                .put("type", type)
+                .put("packet", packet)
+                .put("delay", n.optString("delay", "10-16").trim().ifEmpty { "10-16" }),
+        )
     }
 
     private fun addListRule(

@@ -8,6 +8,7 @@ import '../../core/models/vpn_config.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/connection_provider.dart';
 import '../../core/providers/settings_provider.dart';
+import '../../core/providers/usage_provider.dart';
 import '../../core/services/locked_profiles.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -343,6 +344,12 @@ class _StatsPanel extends ConsumerWidget {
               _MiniStat(label: 'İndirilen', value: on ? Fmt.bytes(state.downTotal) : '—'),
               const VerticalDivider(width: 1, color: NkColors.divider),
               _MiniStat(label: 'Yüklenen', value: on ? Fmt.bytes(state.upTotal) : '—'),
+              const VerticalDivider(width: 1, color: NkColors.divider),
+              _MiniStat(
+                label: 'Toplam',
+                value: Fmt.bytes(kShots ? 12.6e9 : ref.watch(usageProvider.select((u) => u.total))),
+                onTap: () => _usageSheet(context, ref),
+              ),
             ]),
           ),
         ),
@@ -433,6 +440,20 @@ class _SpeedCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Lifetime usage (HTTP Custom "Total usage"): down / up since the last reset.
+Future<void> _usageSheet(BuildContext context, WidgetRef ref) async {
+  final u = ref.read(usageProvider);
+  final reset = await nkConfirm(
+    context,
+    title: 'Toplam kullanım',
+    message: 'İndirilen: ${Fmt.bytes(u.down)}\nYüklenen: ${Fmt.bytes(u.up)}'
+        '${u.since == null ? '' : '\n${Fmt.date(u.since!)} tarihinden beri'}',
+    confirm: 'Sıfırla',
+    destructive: true,
+  );
+  if (reset) ref.read(usageProvider.notifier).reset();
 }
 
 class _MiniStat extends StatelessWidget {
