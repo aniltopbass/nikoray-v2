@@ -66,22 +66,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : ref.watch(selectedConfigProvider);
 
     final (title, subtitle) = switch (st.status) {
-      ConnectionStatus.connected => ('Bağlı', Fmt.duration(st.uptime)),
+      ConnectionStatus.connected => ('Korunuyorsun', Fmt.duration(st.uptime)),
       ConnectionStatus.connecting => ('Bağlanıyor…', 'Tünel kuruluyor'),
       ConnectionStatus.disconnecting => ('Kesiliyor…', 'Lütfen bekleyin'),
-      ConnectionStatus.error => ('Bağlantı hatası', 'Tekrar denemek için dokunun'),
-      ConnectionStatus.disconnected => ('Bağlı değil', 'Bağlanmak için dokunun'),
-    };
-
-    final (btnLabel, btnStyle, btnIcon) = switch (st.status) {
-      ConnectionStatus.connected => ('BAĞLANTIYI KES', NkPillStyle.danger, Icons.stop_rounded),
-      ConnectionStatus.connecting => ('İPTAL', NkPillStyle.neutral, null),
-      ConnectionStatus.disconnecting => ('KESİLİYOR', NkPillStyle.neutral, null),
-      _ => ('BAĞLAN', NkPillStyle.primary, Icons.bolt_rounded),
+      ConnectionStatus.error => ('Bağlanamadı', st.lastError ?? 'Tekrar denemek için dokun'),
+      ConnectionStatus.disconnected => ('Bağlı değil', 'Gerçek IP adresin görünüyor'),
     };
 
     final (chipLabel, chipColor) = switch (st.status) {
-      ConnectionStatus.connected => ('Korunuyor', NkColors.success),
+      ConnectionStatus.connected => ('Güvenli bağlantı', NkColors.success),
       ConnectionStatus.connecting || ConnectionStatus.disconnecting => ('Bekleniyor', NkColors.accent),
       ConnectionStatus.error => ('Hata', NkColors.danger),
       ConnectionStatus.disconnected => ('Korunmuyor', NkColors.text3),
@@ -92,19 +85,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         toolbarHeight: 64,
         title: const _Wordmark(),
         actions: [
-          _StatusChip(label: chipLabel, color: chipColor),
-          const SizedBox(width: NkSpace.sm),
           _RoundIcon(
-            icon: Icons.receipt_long_outlined,
+            icon: Icons.receipt_long_rounded,
             badge: st.status == ConnectionStatus.error,
             onTap: () => context.push('/logs'),
+          ),
+          const SizedBox(width: NkSpace.sm),
+          _RoundIcon(
+            icon: Icons.info_outline_rounded,
+            onTap: () => context.push('/about'),
           ),
           const SizedBox(width: NkSpace.lg),
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(NkSpace.xl, 0, NkSpace.xl, NkSpace.navClearance),
+        padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, NkSpace.navClearance),
         children: [
+          Center(child: _StatusChip(label: chipLabel, color: chipColor)),
+          const SizedBox(height: NkSpace.md),
+          AnimatedSwitcher(
+            duration: NkMotion.normal,
+            child: Text(title, key: ValueKey(title), textAlign: TextAlign.center, style: NkText.display),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            subtitle,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: st.isConnected
+                ? NkText.body
+                    .copyWith(fontSize: 17, color: NkColors.successHi, fontFeatures: NkText.tabular, letterSpacing: 1)
+                : NkText.label.copyWith(
+                    fontSize: 14.5, color: st.status == ConnectionStatus.error ? NkColors.dangerHi : NkColors.text2),
+          ),
           Center(
             child: StatusRing(
               status: st.status,
@@ -113,16 +127,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               onTap: st.status == ConnectionStatus.disconnecting ? null : _toggle,
             ),
           ),
-          if (st.status == ConnectionStatus.error && st.lastError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: NkSpace.sm),
-              child: Text(st.lastError!,
-                  textAlign: TextAlign.center,
-                  style: NkText.caption.copyWith(color: NkColors.dangerHi),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
-            ),
-          const SizedBox(height: NkSpace.sm),
           _ServerCard(
             config: cfg,
             auto: ref.watch(autoGroupProvider) != null,
@@ -130,15 +134,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           const SizedBox(height: NkSpace.md),
           _StatsPanel(state: st),
-          const SizedBox(height: NkSpace.lg),
-          NkPillButton(
-            label: btnLabel,
-            icon: btnIcon,
-            style: btnStyle,
-            busy: st.status == ConnectionStatus.disconnecting,
-            onPressed: _toggle,
-          ),
-          const SizedBox(height: NkSpace.xxl),
+          const SizedBox(height: NkSpace.xl),
           const _QuickSettings(),
         ],
       ),
@@ -190,12 +186,12 @@ class _RoundIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NkGlass(
-      radius: 14,
+      radius: NkRadius.pill,
       shadow: false,
       onTap: onTap,
       child: SizedBox(
-        width: 40,
-        height: 40,
+        width: 42,
+        height: 42,
         child: Badge(
           isLabelVisible: badge,
           backgroundColor: NkColors.danger,
@@ -211,11 +207,29 @@ class _Wordmark extends StatelessWidget {
   const _Wordmark();
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(fontFamily: NkText.family, fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: 2);
-    return const Text.rich(TextSpan(children: [
-      TextSpan(text: 'NIKO', style: TextStyle(color: NkColors.accent)),
-      TextSpan(text: 'RAY', style: TextStyle(color: NkColors.text)),
-    ]), style: style);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(
+        width: 34,
+        height: 34,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: NkColors.accent, borderRadius: BorderRadius.circular(11)),
+        child: const Text('N',
+            style: TextStyle(
+                fontFamily: NkText.family,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: NkColors.onAccent,
+                height: 1)),
+      ),
+      const SizedBox(width: 10),
+      const Text.rich(
+        TextSpan(children: [
+          TextSpan(text: 'Niko', style: TextStyle(color: NkColors.text)),
+          TextSpan(text: 'Ray', style: TextStyle(color: NkColors.accent)),
+        ]),
+        style: TextStyle(fontFamily: NkText.family, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.6),
+      ),
+    ]);
   }
 }
 
@@ -237,60 +251,69 @@ class _ServerCard extends StatelessWidget {
     final locked = c != null && LockedProfiles.isLocked(c);
     return NkGlass(
       onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
       child: Row(
         children: [
-          NkFlag(code, fallback: fb),
-          const SizedBox(width: 13),
+          NkFlag(code, fallback: fb, size: 48),
+          const SizedBox(width: 14),
           Expanded(
-            child: c == null
-                ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Profil seçilmedi', style: NkText.bodyStrong),
-                    const SizedBox(height: 3),
-                    Text('Sunucu seçmek için dokunun', style: NkText.caption),
-                  ])
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        if (auto) ...[
-                          const NkBadge('OTO', color: NkColors.accent),
-                          const SizedBox(width: 6),
-                        ],
-                        ProtocolBadge(c),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(c.name,
-                              style: NkText.bodyStrong.copyWith(fontSize: 15.5),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                      ]),
-                      const SizedBox(height: 5),
-                      Text(
-                        locked
-                            ? 'Kilitli profil'
-                            : [
-                                if (c.transportSummary.isNotEmpty) c.transportSummary.toUpperCase(),
-                                _mask(c.host),
-                              ].join('  ·  '),
-                        style: NkText.caption.copyWith(color: NkColors.text3, letterSpacing: .2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(
+                    child: Text(auto ? 'Otomatik · en hızlı' : 'Seçili konum',
+                        style: NkText.caption.copyWith(color: NkColors.text3),
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                        overflow: TextOverflow.ellipsis),
                   ),
+                  if (c != null) ...[
+                    const SizedBox(width: 8),
+                    ProtocolBadge(c),
+                  ],
+                ]),
+                const SizedBox(height: 4),
+                Text(c?.name ?? 'Profil seçilmedi',
+                    style: NkText.bodyStrong.copyWith(fontSize: 17, letterSpacing: -.3),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 3),
+                Text(
+                  c == null
+                      ? 'Sunucu seçmek için dokun'
+                      : locked
+                          ? 'Kilitli profil'
+                          : [
+                              if (c.transportSummary.isNotEmpty) c.transportSummary,
+                              _mask(c.host),
+                            ].join('  ·  '),
+                  style: NkText.caption.copyWith(color: NkColors.text3),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
-          if (c != null) ...[
-            const SizedBox(width: 10),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
-              NkSignal(ms: c.lastPing),
-              const SizedBox(height: 6),
-              LatencyLabel(ms: c.lastPing),
-            ]),
-          ],
-          const SizedBox(width: 6),
-          const Icon(Icons.chevron_right_rounded, color: NkColors.text3),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, mainAxisSize: MainAxisSize.min, children: [
+            if (c != null) ...[
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                NkSignal(ms: c.lastPing),
+                const SizedBox(width: 6),
+                LatencyLabel(ms: c.lastPing),
+              ]),
+              const SizedBox(height: 8),
+            ],
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: NkColors.surface3,
+                borderRadius: BorderRadius.circular(NkRadius.pill),
+              ),
+              child:
+                  Text('Değiştir', style: NkText.caption.copyWith(color: NkColors.text, fontWeight: FontWeight.w700)),
+            ),
+          ]),
         ],
       ),
     );
@@ -329,23 +352,19 @@ class _StatsPanel extends ConsumerWidget {
           ),
         ]),
         const SizedBox(height: NkSpace.md),
-        NkGlass(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: IntrinsicHeight(
-            child: Row(children: [
-              _MiniStat(
-                label: 'Gecikme',
-                value: on ? Fmt.latency(state.latency) : '—',
-                color: on ? NkColors.latency(state.latency) : NkColors.text,
-                onTap: on ? () => ref.read(connectionProvider.notifier).measureLatency() : null,
-              ),
-              const VerticalDivider(width: 1, color: NkColors.divider),
-              _MiniStat(label: 'İndirilen', value: on ? Fmt.bytes(state.downTotal) : '—'),
-              const VerticalDivider(width: 1, color: NkColors.divider),
-              _MiniStat(label: 'Yüklenen', value: on ? Fmt.bytes(state.upTotal) : '—'),
-            ]),
+        Row(children: [
+          _MiniStat(
+            icon: Icons.speed_rounded,
+            label: 'Gecikme',
+            value: on ? Fmt.latency(state.latency) : '—',
+            color: on ? NkColors.latency(state.latency) : NkColors.text,
+            onTap: on ? () => ref.read(connectionProvider.notifier).measureLatency() : null,
           ),
-        ),
+          const SizedBox(width: NkSpace.md),
+          _MiniStat(icon: Icons.download_rounded, label: 'İndirilen', value: on ? Fmt.bytes(state.downTotal) : '—'),
+          const SizedBox(width: NkSpace.md),
+          _MiniStat(icon: Icons.upload_rounded, label: 'Yüklenen', value: on ? Fmt.bytes(state.upTotal) : '—'),
+        ]),
       ],
     );
   }
@@ -375,16 +394,23 @@ class _SpeedCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(children: [
-            Icon(icon, size: 15, color: color),
-            const SizedBox(width: 6),
-            Text(label, style: NkText.caption),
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(color: color.withValues(alpha: .16), shape: BoxShape.circle),
+              child: Icon(icon, size: 15, color: color),
+            ),
+            const SizedBox(width: 8),
+            Text(label, style: NkText.caption.copyWith(fontWeight: FontWeight.w600)),
           ]),
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           Text.rich(
             TextSpan(children: [
-              TextSpan(text: parts.first, style: NkText.title.copyWith(fontSize: 22, fontFeatures: NkText.tabular)),
+              TextSpan(text: parts.first, style: NkText.title.copyWith(fontSize: 26, fontFeatures: NkText.tabular)),
               if (parts.length > 1)
-                TextSpan(text: ' ${parts.sublist(1).join(' ')}', style: NkText.caption.copyWith(fontWeight: FontWeight.w700)),
+                TextSpan(
+                    text: ' ${parts.sublist(1).join(' ')}',
+                    style: NkText.caption.copyWith(fontWeight: FontWeight.w700)),
             ]),
           ),
           const SizedBox(height: 8),
@@ -396,7 +422,11 @@ class _SpeedCard extends StatelessWidget {
                     child: Container(
                       height: 2,
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [color.withValues(alpha: .0), color.withValues(alpha: .35), color.withValues(alpha: .0)]),
+                        gradient: LinearGradient(colors: [
+                          color.withValues(alpha: .0),
+                          color.withValues(alpha: .35),
+                          color.withValues(alpha: .0)
+                        ]),
                       ),
                     ),
                   )
@@ -436,7 +466,9 @@ class _SpeedCard extends StatelessWidget {
 }
 
 class _MiniStat extends StatelessWidget {
-  const _MiniStat({required this.label, required this.value, this.color = NkColors.text, this.onTap});
+  const _MiniStat(
+      {required this.icon, required this.label, required this.value, this.color = NkColors.text, this.onTap});
+  final IconData icon;
   final String label;
   final String value;
   final Color color;
@@ -445,12 +477,19 @@ class _MiniStat extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: InkWell(
+      child: NkGlass(
         onTap: onTap,
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(value, style: NkText.bodyStrong.copyWith(color: color, fontSize: 15, fontFeatures: NkText.tabular)),
-            const SizedBox(height: 3),
+            Icon(icon, size: 17, color: NkColors.text3),
+            const SizedBox(height: 10),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NkText.bodyStrong.copyWith(color: color, fontSize: 16, fontFeatures: NkText.tabular)),
+            const SizedBox(height: 2),
             Text(label, style: NkText.caption.copyWith(color: NkColors.text3)),
           ],
         ),
@@ -483,65 +522,119 @@ class _QuickSettings extends ConsumerWidget {
       }
     }
 
-    Widget chip(String label, bool value, ValueChanged<bool> onChanged, IconData icon) => FilterChip(
-          avatar: Icon(icon, size: 16, color: value ? NkColors.accent : NkColors.text2),
-          showCheckmark: false,
-          label: Text(label),
-          selected: value,
-          onSelected: (v) {
-            onChanged(v);
+    Widget toggle(String label, bool value, ValueChanged<bool> onChanged, IconData icon) => _QuickTile(
+          icon: icon,
+          label: label,
+          state: value ? 'Açık' : 'Kapalı',
+          on: value,
+          onTap: () {
+            onChanged(!value);
             changed();
           },
-          labelStyle: TextStyle(
-            color: value ? NkColors.accent : NkColors.text,
-            fontWeight: value ? FontWeight.w600 : FontWeight.w500,
-            fontSize: 13,
-          ),
-          side: BorderSide(color: value ? NkColors.accent.withValues(alpha: .5) : NkColors.border),
         );
+
+    final tiles = <Widget>[
+      toggle(
+          'TLS Fragment', s.fragment, (v) => notifier.update((x) => x.copyWith(fragment: v)), Icons.call_split_rounded),
+      toggle('Mux', s.mux, (v) => notifier.update((x) => x.copyWith(mux: v)), Icons.merge_type_rounded),
+      toggle('Hotspot', s.hotspot, (v) => notifier.update((x) => x.copyWith(hotspot: v)), Icons.wifi_tethering_rounded),
+      toggle(
+          'Yerel ağı atla', s.bypassLan, (v) => notifier.update((x) => x.copyWith(bypassLan: v)), Icons.lan_outlined),
+      _QuickTile(
+        icon: Icons.apps_rounded,
+        label: 'Uygulamalar',
+        state: s.appMode == 'all' ? 'Tümü' : '${s.apps.length} seçili',
+        on: s.appMode != 'all',
+        onTap: () => context.push('/settings/apps'),
+      ),
+      _QuickTile(
+        icon: Icons.badge_outlined,
+        label: 'Genel SNI',
+        state: s.sniOverride.isEmpty ? 'Profilden' : s.sniOverride,
+        on: s.sniOverride.isNotEmpty,
+        onTap: () async {
+          final v = await nkPrompt(context,
+              title: 'Genel SNI',
+              initial: s.sniOverride,
+              hint: 'ör. www.example.com',
+              helper: 'Boş bırakılırsa profildeki SNI kullanılır');
+          if (v != null) {
+            notifier.update((x) => x.copyWith(sniOverride: v));
+            changed();
+          }
+        },
+      ),
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: NkSpace.xs, bottom: NkSpace.sm),
-          child: Text('HIZLI AYARLAR', style: NkText.overline),
-        ),
-        Wrap(
-          spacing: NkSpace.sm,
-          runSpacing: NkSpace.sm,
-          children: [
-            chip('TLS Fragment', s.fragment, (v) => notifier.update((x) => x.copyWith(fragment: v)),
-                Icons.call_split_rounded),
-            chip('Mux', s.mux, (v) => notifier.update((x) => x.copyWith(mux: v)), Icons.merge_type_rounded),
-            chip('Hotspot', s.hotspot, (v) => notifier.update((x) => x.copyWith(hotspot: v)),
-                Icons.wifi_tethering_rounded),
-            chip('Yerel ağı atla', s.bypassLan, (v) => notifier.update((x) => x.copyWith(bypassLan: v)),
-                Icons.lan_outlined),
-            ActionChip(
-              avatar: const Icon(Icons.apps_rounded, size: 16, color: NkColors.text2),
-              label: Text(s.appMode == 'all' ? 'Uygulamalar: tümü' : 'Uygulamalar: ${s.apps.length}'),
-              onPressed: () => context.push('/settings/apps'),
+          padding: const EdgeInsets.only(left: NkSpace.xs, bottom: NkSpace.sm + 2),
+          child: Row(children: [
+            Expanded(child: Text('Hızlı ayarlar', style: NkText.heading)),
+            GestureDetector(
+              onTap: () => context.go('/settings'),
+              child: Text('Tümü', style: NkText.label.copyWith(color: NkColors.accent, fontWeight: FontWeight.w600)),
             ),
-            ActionChip(
-              avatar: Icon(Icons.badge_outlined,
-                  size: 16, color: s.sniOverride.isEmpty ? NkColors.text2 : NkColors.accent),
-              label: Text(s.sniOverride.isEmpty ? 'SNI: profilden' : 'SNI: ${s.sniOverride}'),
-              onPressed: () async {
-                final v = await nkPrompt(context,
-                    title: 'Genel SNI',
-                    initial: s.sniOverride,
-                    hint: 'ör. www.example.com',
-                    helper: 'Boş bırakılırsa profildeki SNI kullanılır');
-                if (v != null) {
-                  notifier.update((x) => x.copyWith(sniOverride: v));
-                  changed();
-                }
-              },
-            ),
-          ],
+          ]),
         ),
+        for (var i = 0; i < tiles.length; i += 2) ...[
+          Row(children: [
+            Expanded(child: tiles[i]),
+            const SizedBox(width: NkSpace.md),
+            Expanded(child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox()),
+          ]),
+          if (i + 2 < tiles.length) const SizedBox(height: NkSpace.md),
+        ],
       ],
+    );
+  }
+}
+
+/// Control-centre style toggle tile.
+class _QuickTile extends StatelessWidget {
+  const _QuickTile(
+      {required this.icon, required this.label, required this.state, required this.on, required this.onTap});
+  final IconData icon;
+  final String label;
+  final String state;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return NkGlass(
+      onTap: onTap,
+      tint: on ? NkColors.accent : null,
+      borderColor: on ? NkColors.accent.withValues(alpha: .45) : null,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      child: Row(children: [
+        AnimatedContainer(
+          duration: NkMotion.fast,
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: on ? NkColors.accent : NkColors.surface3,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 20, color: on ? NkColors.onAccent : NkColors.text2),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NkText.body.copyWith(fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 1),
+            Text(state,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: NkText.caption.copyWith(color: on ? NkColors.accentHi : NkColors.text3)),
+          ]),
+        ),
+      ]),
     );
   }
 }

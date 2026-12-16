@@ -24,7 +24,7 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('BAĞLAN'), findsOneWidget);
+    expect(find.text('Profil seçilmedi'), findsOneWidget);
     expect(find.text('Bağlı değil'), findsOneWidget);
 
     await tester.tap(find.text('Profiller'));

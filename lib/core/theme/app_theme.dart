@@ -63,7 +63,7 @@ abstract final class AppTheme {
                   ? NkColors.accent
                   : NkColors.text3,
             )),
-        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(fontFamily: NkText.family, 
               fontSize: 12,
               fontWeight: s.contains(WidgetState.selected)
                   ? FontWeight.w600
@@ -116,14 +116,14 @@ abstract final class AppTheme {
         contentPadding: const EdgeInsets.symmetric(
             horizontal: NkSpace.lg, vertical: 14),
         labelStyle: NkText.label,
-        floatingLabelStyle: WidgetStateTextStyle.resolveWith((s) => TextStyle(
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((s) => TextStyle(fontFamily: NkText.family, 
               color: s.contains(WidgetState.error)
                   ? NkColors.danger
                   : s.contains(WidgetState.focused)
                       ? NkColors.accent
                       : NkColors.text2,
             )),
-        hintStyle: const TextStyle(color: NkColors.text3, fontSize: 14),
+        hintStyle: const TextStyle(fontFamily: NkText.family, color: NkColors.text3, fontSize: 14),
         helperStyle: NkText.caption,
         helperMaxLines: 3,
         errorMaxLines: 3,
@@ -165,7 +165,7 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: NkColors.accent,
-          textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+          textStyle: const TextStyle(fontFamily: NkText.family, fontWeight: FontWeight.w600, fontSize: 14),
         ),
       ),
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
@@ -212,9 +212,9 @@ abstract final class AppTheme {
         backgroundColor: NkColors.glassTop,
         selectedColor: NkColors.accentSoft(.18),
         side: const BorderSide(color: NkColors.border),
-        labelStyle: const TextStyle(
+        labelStyle: const TextStyle(fontFamily: NkText.family, 
             color: NkColors.text, fontSize: 13, fontWeight: FontWeight.w500),
-        secondaryLabelStyle: const TextStyle(
+        secondaryLabelStyle: const TextStyle(fontFamily: NkText.family, 
             color: NkColors.accent, fontSize: 13, fontWeight: FontWeight.w600),
         checkmarkColor: NkColors.accent,
         shape: const StadiumBorder(),

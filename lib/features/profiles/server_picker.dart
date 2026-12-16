@@ -82,7 +82,7 @@ class _ServerPicker extends ConsumerWidget {
                       for (final g in groups.entries) ...[
                         Padding(
                           padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.md, 0, NkSpace.sm),
-                          child: Text('${groupName(g.key).toUpperCase()}  ·  ${g.value.length}',
+                          child: Text('${groupName(g.key)}  ·  ${g.value.length}',
                               style: NkText.overline),
                         ),
                         if (g.value.length > 1)

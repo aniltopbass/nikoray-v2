@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 import '../../core/models/vpn_config.dart';
 import '../../core/theme/app_theme.dart';
 
-/// Aura connect orb: glowing halo, conic progress ring, tick dial and a lit 3D
-/// sphere. Breathes while connected, spins while connecting. Tap toggles.
+/// Nova connect button: a solid disc (yellow when idle, green when protected)
+/// inside soft guide rings. Sends out radar pulses while connected and spins a
+/// comet arc while connecting. Title and subtitle are drawn by the caller.
 class StatusRing extends StatefulWidget {
   const StatusRing({
     super.key,
@@ -14,7 +15,7 @@ class StatusRing extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.size = 262,
+    this.size = 216,
   });
 
   final ConnectionStatus status;
@@ -29,12 +30,12 @@ class StatusRing extends StatefulWidget {
 
 class _StatusRingState extends State<StatusRing> with TickerProviderStateMixin {
   late final AnimationController _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
-  late final AnimationController _breath = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+  late final AnimationController _breath =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
   late final AnimationController _fill = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
   bool _pressed = false;
 
-  bool get _busy =>
-      widget.status == ConnectionStatus.connecting || widget.status == ConnectionStatus.disconnecting;
+  bool get _busy => widget.status == ConnectionStatus.connecting || widget.status == ConnectionStatus.disconnecting;
   bool get _on => widget.status == ConnectionStatus.connected;
 
   @override
@@ -56,7 +57,7 @@ class _StatusRingState extends State<StatusRing> with TickerProviderStateMixin {
       _spin.stop();
     }
     if (_on) {
-      _breath.repeat(reverse: true);
+      _breath.repeat();
       if (initial) {
         _fill.value = 1;
       } else {
@@ -86,11 +87,11 @@ class _StatusRingState extends State<StatusRing> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final s = widget.size;
-    final iconColor = switch (widget.status) {
-      ConnectionStatus.connected => NkColors.successHi,
-      ConnectionStatus.error => NkColors.dangerHi,
-      ConnectionStatus.disconnected => NkColors.text2,
-      _ => NkColors.accent,
+    final (icon, iconColor) = switch (widget.status) {
+      ConnectionStatus.connected => (Icons.shield_rounded, const Color(0xFF04210F)),
+      ConnectionStatus.error => (Icons.refresh_rounded, Colors.white),
+      ConnectionStatus.disconnected => (Icons.power_settings_new_rounded, NkColors.onAccent),
+      _ => (Icons.more_horiz_rounded, NkColors.accent),
     };
     return Semantics(
       button: true,
@@ -101,7 +102,7 @@ class _StatusRingState extends State<StatusRing> with TickerProviderStateMixin {
         onTapUp: (_) => setState(() => _pressed = false),
         onTap: widget.onTap,
         child: AnimatedScale(
-          scale: _pressed ? .96 : 1,
+          scale: _pressed ? .95 : 1,
           duration: NkMotion.fast,
           child: SizedBox.square(
             dimension: s + 40,
@@ -120,40 +121,10 @@ class _StatusRingState extends State<StatusRing> with TickerProviderStateMixin {
                 child: child,
               ),
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedSwitcher(
-                      duration: NkMotion.normal,
-                      transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
-                      child: Icon(
-                        _on ? Icons.shield_rounded : Icons.power_settings_new_rounded,
-                        key: ValueKey(_on),
-                        size: 46,
-                        color: iconColor,
-                        shadows: [Shadow(color: iconColor.withValues(alpha: .6), blurRadius: 18)],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    AnimatedSwitcher(
-                      duration: NkMotion.fast,
-                      child: Text(widget.title,
-                          key: ValueKey(widget.title),
-                          style: NkText.title.copyWith(fontSize: 20)),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      widget.subtitle,
-                      style: _on
-                          ? NkText.body.copyWith(
-                              fontSize: 15.5,
-                              color: const Color(0xFFD4D4D8),
-                              letterSpacing: 1.6,
-                              fontFeatures: NkText.tabular,
-                            )
-                          : NkText.caption,
-                    ),
-                  ],
+                child: AnimatedSwitcher(
+                  duration: NkMotion.normal,
+                  transitionBuilder: (c, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: c)),
+                  child: Icon(icon, key: ValueKey(icon), size: 54, color: iconColor),
                 ),
               ),
             ),
@@ -186,138 +157,100 @@ class _OrbPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.center(Offset.zero);
-    final outer = size.width / 2 - 20; // ring radius (20 px left for the halo)
+    final outer = size.width / 2 - 20;
+    final disc = outer * .62;
 
-    // 1. halo
-    final haloA = on ? .22 + .14 * breath : (idle ? .07 : .16);
+    // 1. soft colour bloom behind everything
+    final bloomA = on ? .26 : (busy ? .14 : .16);
     canvas.drawCircle(
       c,
-      outer + 26,
+      outer + 20,
       Paint()
-        ..shader = RadialGradient(colors: [color.withValues(alpha: haloA), color.withValues(alpha: 0)])
-            .createShader(Rect.fromCircle(center: c, radius: outer + 26)),
+        ..shader = RadialGradient(colors: [color.withValues(alpha: bloomA), color.withValues(alpha: 0)])
+            .createShader(Rect.fromCircle(center: c, radius: outer + 20)),
     );
 
-    // 2. ring track
-    const stroke = 6.0;
-    final ringRect = Rect.fromCircle(center: c, radius: outer - stroke / 2);
-    canvas.drawArc(
-      ringRect,
-      0,
-      2 * pi,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..color = (idle ? Colors.white : color).withValues(alpha: idle ? .06 : .14),
-    );
-
-    // 3. progress / spinner arc (conic gradient)
-    final arcPaint = Paint()
+    // 2. guide rings
+    final guide = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeWidth = 1;
+    for (final (k, a) in [(1.0, .07), (.82, .10)]) {
+      guide.color = (on ? color : Colors.white).withValues(alpha: on ? a * 2.2 : a);
+      canvas.drawCircle(c, outer * k, guide);
+    }
+
+    // 3. radar pulses while connected
+    if (on) {
+      for (var i = 0; i < 3; i++) {
+        final t = (breath + i / 3) % 1;
+        final r = disc + (outer - disc) * t;
+        canvas.drawCircle(
+          c,
+          r,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2 * (1 - t) + .6
+            ..color = color.withValues(alpha: (1 - t) * .55 * fill),
+        );
+      }
+    }
+
+    // 4. comet arc while busy
     if (busy) {
-      final start = spin * 2 * pi - pi / 2;
-      arcPaint.shader = SweepGradient(
-        startAngle: 0,
-        endAngle: 2 * pi,
-        transform: GradientRotation(start),
-        colors: [color.withValues(alpha: 0), color, color],
-        stops: const [0, .3, 1],
-      ).createShader(ringRect);
-      canvas.drawArc(ringRect, start, pi * .9, false, arcPaint);
-    } else if (on && fill > 0) {
-      arcPaint.shader = SweepGradient(
-        transform: const GradientRotation(-pi / 2),
-        colors: [color, Color.lerp(color, Colors.white, .45)!, color],
-      ).createShader(ringRect);
-      // soft glow under the arc
+      final ring = Rect.fromCircle(center: c, radius: disc + 16);
+      final start = spin * 2 * pi;
       canvas.drawArc(
-        ringRect,
-        -pi / 2,
-        2 * pi * fill,
+        ring,
+        start,
+        pi * 1.1,
         false,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = stroke + 8
-          ..color = color.withValues(alpha: .25)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
-      );
-      canvas.drawArc(ringRect, -pi / 2, 2 * pi * fill, false, arcPaint);
-    }
-
-    // 4. tick dial
-    final tickPaint = Paint()
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
-    final rOut = outer - 16;
-    for (var i = 0; i < 60; i++) {
-      final a = i * 6 * pi / 180 - pi / 2;
-      final major = i % 5 == 0;
-      final rIn = rOut - (major ? 7 : 4);
-      final lit = on && (i / 60) <= fill;
-      tickPaint.color = lit ? color.withValues(alpha: .55) : Colors.white.withValues(alpha: major ? .20 : .11);
-      canvas.drawLine(c + Offset(cos(a), sin(a)) * rIn, c + Offset(cos(a), sin(a)) * rOut, tickPaint);
-    }
-
-    // 5. sphere
-    final r = outer - 36;
-    final sphere = Rect.fromCircle(center: c, radius: r);
-    canvas.drawCircle(
-      c + const Offset(0, 16),
-      r,
-      Paint()
-        ..color = Colors.black.withValues(alpha: .55)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 22),
-    );
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..shader = const RadialGradient(
-          center: Alignment(-.32, -.44),
-          radius: 1.05,
-          colors: [Color(0xFF3A3F47), Color(0xFF16181C), Color(0xFF0B0C0E)],
-          stops: [0, .48, 1],
-        ).createShader(sphere),
-    );
-    // inner bottom shade
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(0, 1.1),
-          radius: .9,
-          colors: [Colors.black.withValues(alpha: .45), Colors.transparent],
-        ).createShader(sphere),
-    );
-    // tinted inner glow when connected / busy
-    if (!idle) {
-      canvas.drawCircle(
-        c,
-        r,
-        Paint()
-          ..shader = RadialGradient(
-            center: const Alignment(0, .2),
-            radius: .9,
-            colors: [color.withValues(alpha: on ? .10 + .05 * breath : .08), Colors.transparent],
-          ).createShader(sphere),
+          ..strokeWidth = 5
+          ..strokeCap = StrokeCap.round
+          ..shader = SweepGradient(
+            colors: [color.withValues(alpha: 0), color],
+            stops: const [0, 1],
+            transform: GradientRotation(start),
+            endAngle: pi * 1.1,
+          ).createShader(ring),
       );
     }
-    // rim highlight
+
+    // 5. the disc
+    final rect = Rect.fromCircle(center: c, radius: disc);
+    canvas.drawCircle(
+      c + const Offset(0, 14),
+      disc * .92,
+      Paint()
+        ..color = (busy ? Colors.black : color).withValues(alpha: busy ? .5 : .38)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 26),
+    );
+    final fillColors = busy
+        ? const [Color(0xFF23252B), Color(0xFF15161A)]
+        : [Color.lerp(color, Colors.white, .22)!, color, Color.lerp(color, Colors.black, .12)!];
     canvas.drawCircle(
       c,
-      r - .5,
+      disc,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: fillColors,
+        ).createShader(rect),
+    );
+    // glossy top highlight
+    canvas.drawCircle(
+      c,
+      disc - .75,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
+        ..strokeWidth = 1.5
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.white.withValues(alpha: .16), Colors.white.withValues(alpha: .02)],
-        ).createShader(sphere),
+          colors: [Colors.white.withValues(alpha: busy ? .14 : .45), Colors.white.withValues(alpha: 0)],
+        ).createShader(rect),
     );
   }
 

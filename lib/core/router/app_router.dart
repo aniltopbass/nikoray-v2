@@ -127,9 +127,9 @@ class _MainShellState extends ConsumerState<_MainShell> {
   StatefulNavigationShell get shell => widget.shell;
 
   static const _tabs = [
-    (Icons.power_settings_new_rounded, 'Bağlan'),
-    (Icons.dns_rounded, 'Profiller'),
-    (Icons.handyman_rounded, 'Araçlar'),
+    (Icons.shield_outlined, 'Bağlan'),
+    (Icons.public_rounded, 'Profiller'),
+    (Icons.grid_view_rounded, 'Araçlar'),
     (Icons.tune_rounded, 'Ayarlar'),
   ];
 
@@ -141,42 +141,54 @@ class _MainShellState extends ConsumerState<_MainShell> {
       body: shell,
       bottomNavigationBar: SafeArea(
         top: false,
-        minimum: const EdgeInsets.only(bottom: 12),
+        minimum: const EdgeInsets.only(bottom: 10),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(NkRadius.xl),
+            borderRadius: BorderRadius.circular(NkRadius.pill),
             child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: Container(
-                height: 68,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                height: 66,
+                padding: const EdgeInsets.all(6),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(NkRadius.xl),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xCC1A1B20), Color(0xE60E0F12)],
-                  ),
-                  border: Border.all(color: NkColors.border),
+                  borderRadius: BorderRadius.circular(NkRadius.pill),
+                  color: const Color(0xD9141519),
+                  border: Border.all(color: const Color(0x1FFFFFFF)),
                 ),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < _tabs.length; i++)
-                      Expanded(
-                        flex: shell.currentIndex == i ? 12 : 7,
-                        child: _NavItem(
-                          icon: _tabs[i].$1,
-                          label: _tabs[i].$2,
-                          selected: shell.currentIndex == i,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            shell.goBranch(i, initialLocation: i == shell.currentIndex);
-                          },
+                child: LayoutBuilder(builder: (context, box) {
+                  final w = box.maxWidth / _tabs.length;
+                  return Stack(children: [
+                    AnimatedPositioned(
+                      duration: NkMotion.normal,
+                      curve: Curves.easeOutBack,
+                      left: w * shell.currentIndex,
+                      top: 0,
+                      bottom: 0,
+                      width: w,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: NkColors.accent,
+                          borderRadius: BorderRadius.circular(NkRadius.pill),
                         ),
                       ),
-                  ],
-                ),
+                    ),
+                    Row(children: [
+                      for (var i = 0; i < _tabs.length; i++)
+                        Expanded(
+                          child: _NavItem(
+                            icon: _tabs[i].$1,
+                            label: _tabs[i].$2,
+                            selected: shell.currentIndex == i,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              shell.goBranch(i, initialLocation: i == shell.currentIndex);
+                            },
+                          ),
+                        ),
+                    ]),
+                  ]);
+                }),
               ),
             ),
           ),
@@ -195,47 +207,31 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Center(
-        child: AnimatedContainer(
-          duration: NkMotion.normal,
-          curve: NkMotion.curve,
-          // fixed heights: the child swaps instantly while size animates, so
-          // both layouts must fit every in-between frame without overflow
-          height: selected ? 42 : 52,
-          alignment: Alignment.center,
-          padding: EdgeInsets.symmetric(horizontal: selected ? 12 : 2),
-          decoration: BoxDecoration(
-            gradient: selected ? NkColors.accentGradient : null,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: selected ? NkShadow.glow(NkColors.accent, .35, 18) : null,
+    final c = selected ? NkColors.onAccent : NkColors.text2;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          AnimatedScale(
+            scale: selected ? 1.06 : 1,
+            duration: NkMotion.fast,
+            child: Icon(icon, size: 22, color: c),
           ),
-          child: selected
-              ? Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(icon, size: 19, color: NkColors.onAccent),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(label,
-                        maxLines: 1,
-                        overflow: TextOverflow.fade,
-                        softWrap: false,
-                        style: const TextStyle(
-                            fontFamily: NkText.family, fontSize: 12.5, fontWeight: FontWeight.w800, color: NkColors.onAccent)),
-                  ),
-                ])
-              : Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(icon, size: 22, color: NkColors.text3),
-                  const SizedBox(height: 3),
-                  Text(label,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.fade,
-                      style: const TextStyle(
-                          fontFamily: NkText.family, fontSize: 11, fontWeight: FontWeight.w600, color: NkColors.text3)),
-                ]),
-        ),
+          const SizedBox(height: 2),
+          Text(label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.fade,
+              style: TextStyle(
+                  fontFamily: NkText.family,
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: c)),
+        ]),
       ),
     );
   }

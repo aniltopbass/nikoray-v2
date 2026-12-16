@@ -124,7 +124,7 @@ class NkPillButton extends StatelessWidget {
     this.icon,
     this.style = NkPillStyle.primary,
     this.busy = false,
-    this.height = 58,
+    this.height = 56,
   });
 
   final String label;
@@ -147,22 +147,16 @@ class NkPillButton extends StatelessWidget {
     final decoration = !enabled
         ? ShapeDecoration(color: NkColors.surface3, shape: const StadiumBorder())
         : switch (style) {
-            NkPillStyle.primary => ShapeDecoration(
-                gradient: NkColors.accentGradient,
-                shape: const StadiumBorder(),
-                shadows: NkShadow.glow(NkColors.accent, .38, 26),
+            NkPillStyle.primary => const ShapeDecoration(
+                color: NkColors.accent,
+                shape: StadiumBorder(),
               ),
             NkPillStyle.danger => ShapeDecoration(
-                color: NkColors.danger.withValues(alpha: .08),
-                shape: StadiumBorder(side: BorderSide(color: NkColors.danger.withValues(alpha: .5))),
-                shadows: NkShadow.glow(NkColors.danger, .14, 30),
+                color: NkColors.danger.withValues(alpha: .14),
+                shape: const StadiumBorder(),
               ),
             NkPillStyle.neutral => const ShapeDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [NkColors.glassTop, NkColors.glassBottom],
-                ),
+                color: NkColors.surface2,
                 shape: StadiumBorder(side: BorderSide(color: NkColors.border)),
               ),
           };
@@ -210,9 +204,9 @@ class NkFab extends StatelessWidget {
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: ShapeDecoration(
-        gradient: NkColors.accentGradient,
+        color: NkColors.accent,
         shape: const StadiumBorder(),
-        shadows: NkShadow.glow(NkColors.accent, .4, 24),
+        shadows: [BoxShadow(color: Colors.black.withValues(alpha: .45), blurRadius: 24, offset: const Offset(0, 10))],
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -302,9 +296,8 @@ class NkAmbient extends StatelessWidget {
     return ColoredBox(
       color: NkColors.bg,
       child: Stack(children: [
-        blob(const Alignment(0, -.62), 1.0, glow.withValues(alpha: strong ? .20 : .11)),
-        blob(const Alignment(1.1, -1.1), .9, NkColors.accent.withValues(alpha: .10)),
-        blob(const Alignment(-1.2, 1.15), 1.1, NkColors.info.withValues(alpha: .07)),
+        blob(const Alignment(0, -1.25), 1.15, glow.withValues(alpha: strong ? .22 : .12)),
+        blob(const Alignment(1.3, .2), .8, const Color(0xFF6366F1).withValues(alpha: .05)),
       ]),
     );
   }
@@ -352,17 +345,17 @@ class NkGlass extends StatelessWidget {
       margin: margin,
       decoration: BoxDecoration(
         borderRadius: br,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: tint == null
-              ? const [NkColors.glassTop, NkColors.glassBottom]
-              : [tint!.withValues(alpha: .13), tint!.withValues(alpha: .03)],
-        ),
+        color: tint == null ? NkColors.surface.withValues(alpha: .86) : null,
+        gradient: tint == null
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tint!.withValues(alpha: .16), tint!.withValues(alpha: .04)],
+              ),
         border: Border.all(color: borderColor ?? NkColors.border, width: borderColor == null ? 1 : 1.3),
         boxShadow: [
-          if (shadow) ...NkShadow.card,
-          if (glow != null) BoxShadow(color: glow!.withValues(alpha: .16), blurRadius: 26, spreadRadius: 1),
+          if (glow != null) BoxShadow(color: glow!.withValues(alpha: .14), blurRadius: 30, spreadRadius: 1),
         ],
       ),
       child: ClipRRect(
@@ -431,19 +424,18 @@ class NkFlag extends StatelessWidget {
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * .32),
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-        boxShadow: [BoxShadow(color: colors.first.withValues(alpha: .32), blurRadius: 14, offset: const Offset(0, 6))],
-        border: Border.all(color: Colors.white.withValues(alpha: .12)),
+        shape: BoxShape.circle,
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
+        border: Border.all(color: Colors.white.withValues(alpha: .14), width: 1.5),
       ),
       child: Text(
         code,
         style: TextStyle(
           fontFamily: NkText.family,
-          fontWeight: FontWeight.w900,
-          fontSize: size * (code.length > 2 ? .26 : .31),
+          fontWeight: FontWeight.w800,
+          fontSize: size * (code.length > 2 ? .25 : .30),
           color: Colors.white,
-          letterSpacing: .3,
+          letterSpacing: -.2,
         ),
       ),
     );
@@ -495,7 +487,7 @@ class NkSection extends StatelessWidget {
     for (var i = 0; i < children.length; i++) {
       items.add(children[i]);
       if (i != children.length - 1) {
-        items.add(const Divider(indent: 56));
+        items.add(const Divider(indent: 60));
       }
     }
     return Padding(
@@ -507,7 +499,7 @@ class NkSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.sm, NkSpace.xs, NkSpace.sm),
               child: Row(children: [
-                Expanded(child: Text(title!.toUpperCase(), style: NkText.overline)),
+                Expanded(child: Text(title!, style: NkText.overline)),
                 if (trailing != null) trailing!,
               ]),
             ),
@@ -536,15 +528,10 @@ class NkIconBox extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * .32),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [color.withValues(alpha: .24), color.withValues(alpha: .08)],
-        ),
-        border: Border.all(color: color.withValues(alpha: .18)),
+        borderRadius: BorderRadius.circular(size * .3),
+        color: color.withValues(alpha: .16),
       ),
-      child: Icon(icon, size: size * .52, color: color),
+      child: Icon(icon, size: size * .54, color: Color.lerp(color, Colors.white, .12)),
     );
   }
 }
@@ -589,7 +576,15 @@ class NkTile extends StatelessWidget {
           child: Row(
             children: [
               if (icon != null) ...[
-                NkIconBox(icon!, color: danger ? NkColors.danger : (enabled ? iconColor : NkColors.text3), size: 32),
+                NkIconBox(icon!,
+                    color: danger
+                        ? NkColors.danger
+                        : !enabled
+                            ? NkColors.text3
+                            : iconColor == NkColors.text2
+                                ? NkColors.forIcon(icon!)
+                                : iconColor,
+                    size: 34),
                 const SizedBox(width: NkSpace.md + 2),
               ],
               Expanded(
@@ -801,11 +796,7 @@ class NkSegmented<T> extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [NkColors.glassTop, NkColors.glassBottom],
-        ),
+        color: NkColors.surface2,
         borderRadius: BorderRadius.circular(NkRadius.pill),
         border: Border.all(color: NkColors.border),
       ),
@@ -820,9 +811,8 @@ class NkSegmented<T> extends StatelessWidget {
                 duration: NkMotion.fast,
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
-                  gradient: sel ? NkColors.accentGradient : null,
+                  color: sel ? NkColors.accent : Colors.transparent,
                   borderRadius: BorderRadius.circular(NkRadius.pill),
-                  boxShadow: sel ? NkShadow.glow(NkColors.accent, .28, 14) : null,
                 ),
                 child: Text(
                   e.value,
@@ -849,7 +839,7 @@ class NkFormLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.lg, NkSpace.xs, NkSpace.sm),
-        child: Text(text.toUpperCase(), style: NkText.overline),
+        child: Text(text, style: NkText.overline),
       );
 }
 

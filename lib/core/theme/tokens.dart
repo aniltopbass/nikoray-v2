@@ -1,34 +1,34 @@
 import 'package:flutter/material.dart';
 
-/// NikoRay "Aura" design tokens: deep near-black surfaces, soft ambient
-/// glows, glass cards and a warm yellow brand accent.
+/// NikoRay "Nova" design tokens: flat near-black surfaces, hairline borders,
+/// solid tinted icon tiles and one vivid yellow brand accent.
 abstract final class NkColors {
   // Surfaces
-  static const bg = Color(0xFF06070A);
-  static const surface = Color(0xFF111215);
-  static const surface2 = Color(0xFF17181C);
-  static const surface3 = Color(0xFF22242A);
-  static const border = Color(0x17FFFFFF); // white 9 %
+  static const bg = Color(0xFF07080A);
+  static const surface = Color(0xFF111317);
+  static const surface2 = Color(0xFF181A1F);
+  static const surface3 = Color(0xFF24272E);
+  static const border = Color(0x14FFFFFF); // white 8 %
   static const divider = Color(0x0FFFFFFF); // white 6 %
 
   // Glass fill (top → bottom)
-  static const glassTop = Color(0x12FFFFFF); // 7 %
-  static const glassBottom = Color(0x06FFFFFF); // 2.5 %
+  static const glassTop = Color(0x0FFFFFFF); // 6 %
+  static const glassBottom = Color(0x0AFFFFFF); // 4 %
 
   // Text
   static const text = Color(0xFFF4F4F5);
-  static const text2 = Color(0xFFA1A1AA);
-  static const text3 = Color(0xFF6E6E78);
+  static const text2 = Color(0xFFA6A8B0);
+  static const text3 = Color(0xFF6B6E78);
 
   // Brand
-  static const accent = Color(0xFFFFD600);
-  static const accentHi = Color(0xFFFFE14D);
-  static const accentLo = Color(0xFFFFB800);
+  static const accent = Color(0xFFFFD60A);
+  static const accentHi = Color(0xFFFFE45C);
+  static const accentLo = Color(0xFFFFC300);
   static const onAccent = Color(0xFF121212);
 
   // Semantic
-  static const success = Color(0xFF22C55E);
-  static const successHi = Color(0xFF4ADE80);
+  static const success = Color(0xFF2BD576);
+  static const successHi = Color(0xFF5EEA9A);
   static const danger = Color(0xFFEF4444);
   static const dangerHi = Color(0xFFF87171);
   static const warning = Color(0xFFF59E0B);
@@ -41,6 +41,20 @@ abstract final class NkColors {
     end: Alignment.bottomRight,
     colors: [accentHi, accent, accentLo],
   );
+
+  /// Stable, varied tile colour for an icon (settings / tools rows), so
+  /// lists read like a colourful control panel instead of grey rows.
+  static const _iconPalette = [
+    Color(0xFF60A5FA), // blue
+    Color(0xFF34D399), // green
+    Color(0xFFA78BFA), // violet
+    Color(0xFFFB923C), // orange
+    Color(0xFFF472B6), // pink
+    Color(0xFF22D3EE), // cyan
+    Color(0xFFFACC15), // yellow
+    Color(0xFF818CF8), // indigo
+  ];
+  static Color forIcon(IconData icon) => _iconPalette[icon.codePoint % _iconPalette.length];
 
   /// Latency colour: green < 300 ms, amber < 800 ms, red otherwise / failed.
   static Color latency(int? ms) {
@@ -70,8 +84,8 @@ abstract final class NkSpace {
 abstract final class NkRadius {
   static const sm = 8.0;
   static const md = 14.0;
-  static const lg = 20.0;
-  static const xl = 26.0;
+  static const lg = 22.0;
+  static const xl = 28.0;
   static const pill = 999.0;
 }
 
@@ -79,19 +93,21 @@ abstract final class NkText {
   static const family = 'Inter';
   static const _base = TextStyle(fontFamily: family, color: NkColors.text, height: 1.3);
 
-  static final display = _base.copyWith(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.6);
-  static final title = _base.copyWith(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.3);
+  static final display = _base.copyWith(fontSize: 34, fontWeight: FontWeight.w800, letterSpacing: -1.1, height: 1.1);
+  static final title = _base.copyWith(fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -.6);
   static final heading = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w700);
   static final body = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w500);
   static final bodyStrong = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w700);
   static final label = _base.copyWith(fontSize: 13, fontWeight: FontWeight.w500, color: NkColors.text2);
   static final caption = _base.copyWith(fontSize: 12, fontWeight: FontWeight.w500, color: NkColors.text2);
+  /// Section label above groups: sentence case, quiet, slightly tight.
   static final overline =
-      _base.copyWith(fontSize: 11.5, fontWeight: FontWeight.w800, color: NkColors.text3, letterSpacing: 1.1);
-  static final button = _base.copyWith(fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: .8);
+      _base.copyWith(fontSize: 13, fontWeight: FontWeight.w600, color: NkColors.text3, letterSpacing: -.1);
+  static final button = _base.copyWith(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: -.1);
   static final mono = _base.copyWith(
     fontSize: 12.5,
     fontFamily: 'monospace',
+    fontFamilyFallback: const [family],
     color: NkColors.text2,
     height: 1.5,
   );
@@ -107,9 +123,7 @@ abstract final class NkMotion {
 
 /// Soft shadows used by glass surfaces.
 abstract final class NkShadow {
-  static const card = [
-    BoxShadow(color: Color(0x59000000), blurRadius: 40, offset: Offset(0, 18)),
-  ];
+  static const card = <BoxShadow>[];
 
   static List<BoxShadow> glow(Color c, [double a = .35, double blur = 24]) =>
       [BoxShadow(color: c.withValues(alpha: a), blurRadius: blur, offset: const Offset(0, 8))];
