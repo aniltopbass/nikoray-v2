@@ -27,6 +27,9 @@ object HelperEngines {
     private const val TAG = "NikoHelper"
     const val HELPER_PORT = 10810
 
+    /** Xray SOCKS inbound that leads straight to the chain (front) profile, used by SSH chaining. */
+    const val CHAIN_PORT = 10811
+
     @Volatile private var process: Process? = null
 
     @Volatile private var stopping = false
@@ -234,10 +237,13 @@ object HelperEngines {
         opt: JSONObject,
     ): String {
         val host = str(s, "host")
+        // With an upstream (another profile), names are resolved on the far side.
+        val upstream = opt.optString("upstream")
+        fun addr(h: String) = if (upstream.isEmpty()) resolve(h) else ""
         val ssh =
             JSONObject()
                 .put("host", host)
-                .put("addr", resolve(host))
+                .put("addr", addr(host))
                 .put("port", int(s, "port", 22))
                 .put("user", str(s, "user"))
                 .put("password", str(s, "password"))
@@ -251,6 +257,7 @@ object HelperEngines {
                 .put("ssh", ssh)
                 .put("payload", str(s, "payload"))
                 .put("ua", str(s, "userAgent"))
+                .put("upstream", upstream)
         // Response replacer: one rule per line, "find => replace".
         val rules = JSONArray()
         str(s, "responseRules").lines().forEach { line ->
@@ -265,7 +272,7 @@ object HelperEngines {
         if (proxyHost.isNotEmpty()) {
             root.put(
                 "proxy",
-                JSONObject().put("host", proxyHost).put("addr", resolve(proxyHost)).put("port", int(s, "proxyPort", 8080)),
+                JSONObject().put("host", proxyHost).put("addr", addr(proxyHost)).put("port", int(s, "proxyPort", 8080)),
             )
         }
         root.put(

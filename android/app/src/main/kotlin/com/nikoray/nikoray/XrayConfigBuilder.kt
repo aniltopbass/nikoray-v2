@@ -17,6 +17,7 @@ object XrayConfigBuilder {
     private const val TAG_DNS = "dns-out"
     private const val TAG_FRAGMENT = "fragment"
     private const val TAG_CHAIN = "chain-front"
+    private const val TAG_CHAIN_IN = "chain-in"
 
     private val PRIVATE_CIDRS =
         listOf(
@@ -54,14 +55,23 @@ object XrayConfigBuilder {
         outbounds.put(JSONObject().put("tag", TAG_DNS).put("protocol", "dns"))
 
         // Proxy chain: reach the server through another profile first (NekoBox "detour").
+        // With "inboundPort" (SSH chaining) the front profile is exposed as its own SOCKS
+        // inbound instead, and the helper engine dials the SSH server through it.
         var dialTarget: JSONObject = proxy
+        var chainInbound = false
         opt.optJSONObject("chain")?.let { ch ->
             val chainProto = normalizeProtocol(ch.optString("protocol"))
             val chainSettings = mutableMapOf<String, Any?>("host" to ch.optString("host"), "port" to ch.optInt("port", 443))
             ch.optJSONObject("settings")?.let { cs -> cs.keys().forEach { k -> chainSettings[k] = cs.get(k) } }
             val front = outbound(chainProto, chainSettings).put("tag", TAG_CHAIN)
             outbounds.put(front)
-            sockopt(proxy).put("dialerProxy", TAG_CHAIN)
+            val inPort = ch.optInt("inboundPort", 0)
+            if (inPort > 0) {
+                inbounds.put(inbound(TAG_CHAIN_IN, "socks", "127.0.0.1", inPort, false))
+                chainInbound = true
+            } else {
+                sockopt(proxy).put("dialerProxy", TAG_CHAIN)
+            }
             dialTarget = front
         }
 
@@ -106,6 +116,9 @@ object XrayConfigBuilder {
 
         // ── routing ─────────────────────────────────────────────────────────
         val rules = JSONArray()
+        if (chainInbound) {
+            rules.put(JSONObject().put("type", "field").put("inboundTag", JSONArray().put(TAG_CHAIN_IN)).put("outboundTag", TAG_CHAIN))
+        }
         // DNS queries from apps (UDP/53 through the TUN) are answered by Xray's DNS module.
         rules.put(
             JSONObject()

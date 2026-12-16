@@ -103,16 +103,27 @@ class NikoVpnService : VpnService() {
             var xrayProtocol = protocol
             var xraySettings: Map<String, Any?> = settings
             var xrayOptions = options
+            // SSH through another profile (NetMod "tunneling over VPN"): Xray must be up first,
+            // exposing the front profile on CHAIN_PORT for the SSH engine to dial through.
+            var chainedHelper = false
             if (HelperEngines.kindFor(protocol) != null) {
                 HelperEngines.onExit = { msg ->
                     Log.e("NikoVPN", "helper exited: $msg")
                     onError?.invoke(msg)
                     stopVpn()
                 }
-                HelperEngines.start(this, protocol, settings, options)?.let { throw Exception(it) }
+                chainedHelper = protocol == "ssh" && options.optJSONObject("chain") != null
+                if (!chainedHelper) {
+                    HelperEngines.start(this, protocol, settings, options)?.let { throw Exception(it) }
+                }
                 xrayProtocol = "socks"
                 xraySettings = mapOf("host" to "127.0.0.1", "port" to HelperEngines.HELPER_PORT)
                 xrayOptions = JSONObject(options.toString())
+                if (chainedHelper) {
+                    xrayOptions.optJSONObject("chain")?.put("inboundPort", HelperEngines.CHAIN_PORT)
+                } else {
+                    xrayOptions.remove("chain")
+                }
                 xrayOptions.optJSONObject("fragment")?.put("enabled", false)
                 xrayOptions.optJSONObject("mux")?.put("enabled", false)
                 if (HelperEngines.isSshFamily(protocol)) {
@@ -134,6 +145,12 @@ class NikoVpnService : VpnService() {
 
             // 2. Wait until Xray has opened its SOCKS5 port (max 3 s)
             waitForPort(SOCKS5_PORT, 3000)
+
+            if (chainedHelper) {
+                waitForPort(HelperEngines.CHAIN_PORT, 3000)
+                val helperOptions = JSONObject(options.toString()).put("upstream", "127.0.0.1:${HelperEngines.CHAIN_PORT}")
+                HelperEngines.start(this, protocol, settings, helperOptions)?.let { throw Exception(it) }
+            }
 
             // 3. Build the TUN interface
             val mtu = options.optInt("mtu", 1500).coerceIn(1280, 9000)

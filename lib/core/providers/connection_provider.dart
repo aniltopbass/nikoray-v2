@@ -15,11 +15,15 @@ import 'settings_provider.dart';
 
 enum LogLevel { info, ok, warn, error }
 
+/// Profiles that can be reached through another (front) profile: every Xray protocol,
+/// plus SSH, which the SSH engine dials through the front profile.
+bool canChain(VpnConfig c) => c.info.engine == 'xray' || c.protocol == 'ssh';
+
 /// Options sent to the engine for [cfg]: user settings plus the chain (front) profile.
 Map<String, dynamic> nativeOptionsFor(AppSettings s, List<VpnConfig> all, VpnConfig cfg) {
   final o = s.toNativeOptions();
   final via = (cfg.settings['chainVia'] ?? '').toString();
-  if (via.isNotEmpty && cfg.info.engine == 'xray') {
+  if (via.isNotEmpty && canChain(cfg)) {
     for (final f in all) {
       if (f.id == via && f.id != cfg.id && f.info.engine == 'xray') {
         o['chain'] = {'protocol': f.protocol, 'host': f.host, 'port': f.port, 'settings': f.settings};

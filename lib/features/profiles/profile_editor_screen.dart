@@ -217,7 +217,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           'allowInsecure': _insecure,
         });
     }
-    if (info.engine == 'xray') base['chainVia'] = _chainVia;
+    if (info.engine == 'xray' || _protocol == 'ssh') base['chainVia'] = _chainVia;
     if (info.hasTransport) {
       base.addAll({
         'network': _network,
@@ -330,7 +330,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             ..._credentials(),
             if (info.hasTransport) ..._transport(),
             if (info.hasTransport) ..._securityFields(),
-            if (info.engine == 'xray') ..._chainField(),
+            if (info.engine == 'xray' || _protocol == 'ssh') ..._chainField(),
             const SizedBox(height: NkSpace.xl),
             NkPillButton(label: 'KAYDET', icon: Icons.check_rounded, onPressed: _save),
           ],
@@ -585,7 +585,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     return [
       const NkFormLabel('Zincir (ön proxy)'),
       NkSelect(
-        label: 'Önce bu profilden geç',
+        label: _protocol == 'ssh' ? 'SSH’yi bu profil üzerinden bağla' : 'Önce bu profilden geç',
         value: others.any((x) => x.id == _chainVia) ? _chainVia : '',
         options: ['', ...others.map((x) => x.id)],
         labels: {'': 'Yok', for (final x in others) x.id: x.name},

@@ -66,7 +66,14 @@ func (t *Tunnel) dialTransport() (net.Conn, error) {
 	} else {
 		logf("Sunucuya bağlanılıyor: %s", dialAddr)
 	}
-	raw, err := net.DialTimeout("tcp", dialAddr, 15*time.Second)
+	var raw net.Conn
+	var err error
+	if c.Upstream != "" {
+		logf("Ön profil üzerinden: %s → %s", c.Upstream, dialAddr)
+		raw, err = dialSOCKS5(c.Upstream, dialAddr, 15*time.Second)
+	} else {
+		raw, err = net.DialTimeout("tcp", dialAddr, 15*time.Second)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("TCP bağlantısı kurulamadı (%s): %v", dialAddr, err)
 	}
