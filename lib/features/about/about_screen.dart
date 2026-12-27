@@ -44,6 +44,8 @@ class AboutScreen extends StatelessWidget {
           const SizedBox(height: NkSpace.md),
           NkSection(title: 'Motor', children: [
             const NkTile(icon: Icons.memory_rounded, title: 'Xray-core', subtitle: 'libv2ray (AndroidLibXrayLite)'),
+            const NkTile(icon: Icons.memory_rounded, title: 'sing-box · mihomo · NaiveProxy', subtitle: 'Xray’in desteklemediği protokoller'),
+            const NkTile(icon: Icons.memory_rounded, title: 'NikoTunnel', subtitle: 'SSH ve SlowDNS'),
             const NkTile(icon: Icons.settings_ethernet_rounded, title: 'hev-socks5-tunnel', subtitle: 'TUN → SOCKS5'),
             NkTile(icon: Icons.check_circle_outline_rounded, iconColor: NkColors.success, title: 'Hazır', subtitle: ready),
             NkTile(icon: Icons.schedule_rounded, iconColor: NkColors.warning, title: 'Yol haritası', subtitle: soon),

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../core/models/subscription.dart';
 import '../../core/models/vpn_config.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/connection_provider.dart';
+import '../../core/providers/group_provider.dart';
 import '../../core/providers/latency_provider.dart';
 import '../../core/providers/subscription_provider.dart';
 import '../../core/services/backup.dart';
@@ -16,59 +18,85 @@ import '../../core/services/locked_profiles.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../shared/ui/components.dart';
+import '../home/connection_bar.dart';
+import '../home/status_sheet.dart';
+import '../shell/app_drawer.dart';
 import 'profile_actions.dart';
 import 'profile_tile.dart';
 
 enum _Sort { manual, name, latency, protocol }
 
+/// Start page: profiles in group tabs, with the connection bar at the bottom.
 class ProfilesScreen extends ConsumerStatefulWidget {
-  const ProfilesScreen({super.key, this.demoSheet});
+  const ProfilesScreen({super.key, this.demoConnect = false, this.demoSheet});
 
-  /// Screenshot builds only: open a sheet on load ('add' | 'protocol').
+  /// Screenshot builds only: connect on open to render the connected state.
+  final bool demoConnect;
+
+  /// Screenshot builds only: open on load ('add' | 'share' | 'menu' | 'status').
   final String? demoSheet;
 
   @override
   ConsumerState<ProfilesScreen> createState() => _ProfilesScreenState();
 }
 
-class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
-  String _group = '*';
-  _Sort _sort = _Sort.manual;
-  final Set<String> _checked = {};
-  bool _searching = false;
+class _ProfilesScreenState extends ConsumerState<ProfilesScreen> with TickerProviderStateMixin {
+  final _scaffold = GlobalKey<ScaffoldState>();
   final _search = TextEditingController();
+  final Set<String> _checked = {};
+  List<String> _tabIds = const [];
+  TabController? _tabs;
+  String? _group;
+  _Sort _sort = _Sort.manual;
+  bool _searching = false;
 
   bool get _multi => _checked.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
-    if (kShots && widget.demoSheet != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (widget.demoSheet == 'add') showAddSheet(context, ref);
-        if (widget.demoSheet == 'protocol') showProtocolPicker(context);
-        if (widget.demoSheet == 'share') showShareSheet(context, ref.read(configListProvider).first);
-      });
-    }
+    _group = ref.read(autoGroupProvider) ?? ref.read(selectedConfigProvider)?.group;
+    if (!kShots) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final c = ref.read(selectedConfigProvider);
+      if (widget.demoConnect && c != null) ref.read(connectionProvider.notifier).connect(c);
+      switch (widget.demoSheet) {
+        case 'add':
+          showAddSheet(context, ref);
+        case 'share':
+          showShareSheet(context, ref.read(configListProvider).first);
+        case 'menu':
+          _scaffold.currentState?.openDrawer();
+        case 'status':
+          showStatusSheet(context);
+      }
+    });
   }
 
   @override
   void dispose() {
+    _tabs?.dispose();
     _search.dispose();
     super.dispose();
   }
 
-  List<VpnConfig> _visible(List<VpnConfig> all) {
-    var list = _group == '*' ? all : all.where((c) => c.group == _group).toList();
-    final q = _search.text.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      list = list
-          .where((c) =>
-              c.name.toLowerCase().contains(q) ||
-              c.host.toLowerCase().contains(q) ||
-              c.protocol.contains(q))
-          .toList();
-    }
+  /// Rebuilds the controller when groups change, keeping the open group.
+  TabController _controllerFor(List<String> ids) {
+    final current = _tabs;
+    if (current != null && listEquals(ids, _tabIds)) return current;
+    final index = ids.indexOf(_group ?? '');
+    final next = TabController(length: ids.length, vsync: this, initialIndex: index < 0 ? 0 : index);
+    next.addListener(() {
+      final g = ids[next.index];
+      if (g != _group) setState(() => _group = g);
+    });
+    if (current != null) WidgetsBinding.instance.addPostFrameCallback((_) => current.dispose());
+    _tabIds = ids;
+    _group = ids[next.index];
+    return _tabs = next;
+  }
+
+  List<VpnConfig> _sorted(Iterable<VpnConfig> list) {
     final sorted = [...list];
     switch (_sort) {
       case _Sort.manual:
@@ -84,8 +112,32 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
     return sorted;
   }
 
+  List<VpnConfig> _inGroup(List<VpnConfig> all, String? group) =>
+      _sorted(group == kAllGroups ? all : all.where((c) => c.group == group));
+
+  /// Search looks through every group. Locked profiles are matched by name only.
+  List<VpnConfig> _matches(List<VpnConfig> all) {
+    final q = _search.text.trim().toLowerCase();
+    return _sorted(all.where((c) =>
+        c.name.toLowerCase().contains(q) ||
+        c.protocol.contains(q) ||
+        (!LockedProfiles.isLocked(c) && c.host.toLowerCase().contains(q))));
+  }
+
+  void _test(List<VpnConfig> list) =>
+      ref.read(latencyTesterProvider.notifier).test(list.where((c) => c.info.ready).toList());
+
+  /// New profiles go to the open group; subscriptions and "all" cannot hold them.
+  void _add() {
+    final own = ref.read(groupProvider).any((g) => g.id == _group);
+    if (!own && _group != kAllGroups) _tabs?.animateTo(0);
+    showAddSheet(context, ref, group: own ? _group! : kLocalGroup);
+  }
+
   Future<void> _menu(String v) async {
     switch (v) {
+      case 'search':
+        setState(() => _searching = true);
       case 'sort-manual':
       case 'sort-name':
       case 'sort-latency':
@@ -95,8 +147,6 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
         nkToast(context, 'Abonelikler güncelleniyor…');
         final (ok, failed) = await ref.read(subscriptionProvider.notifier).refreshAll();
         if (mounted) nkToast(context, '$ok güncellendi${failed > 0 ? ' · $failed hata' : ''}', error: failed > 0);
-      case 'subs':
-        context.push('/subscriptions');
       case 'export':
         final links = linksFor(ref.read(configListProvider));
         if (links.isEmpty) return;
@@ -120,6 +170,11 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
     }
     HapticFeedback.selectionClick();
     ref.read(selectedIdProvider.notifier).select(c.id);
+    // Choosing another server while connected switches to it.
+    final conn = ref.read(connectionProvider);
+    if (!conn.isConnected || conn.activeConfig?.id == c.id) return;
+    final n = ref.read(connectionProvider.notifier);
+    n.disconnect().then((_) => Future<void>.delayed(const Duration(milliseconds: 500), () => n.connect(c)));
   }
 
   Future<void> _deleteChecked() async {
@@ -135,40 +190,84 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
     if (mounted) nkToast(context, '$n profil silindi');
   }
 
-  Future<void> _rowMenu(VpnConfig c, String v) async {
+  Future<void> _delete(VpnConfig c) async {
+    final ok = await nkConfirm(context,
+        title: 'Profil silinsin mi?', message: c.name, confirm: 'Sil', destructive: true);
+    if (ok) ref.read(configListProvider.notifier).removeMany({c.id});
+  }
+
+  /// Subscription profiles stay with their subscription, which rewrites them on update.
+  Future<void> _moveChecked(List<VpnConfig> checked) async {
+    final subs = ref.read(subscriptionProvider).map((s) => s.id).toSet();
+    final movable = {for (final c in checked) if (!subs.contains(c.group)) c.id};
+    if (movable.isEmpty) {
+      nkToast(context, 'Abonelik profilleri başka gruba taşınamaz', error: true);
+      return;
+    }
+    final target = await nkSheet<String>(context, scroll: true, builder: (ctx) {
+      return SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(NkSpace.lg, 0, NkSpace.lg, NkSpace.sm),
+            child: Text('${movable.length} profili taşı', style: NkText.title),
+          ),
+          for (final (id, name) in [
+            (kLocalGroup, 'Varsayılan'),
+            for (final g in ref.read(groupProvider)) (g.id, g.name),
+          ])
+            ListTile(
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(name),
+              onTap: () => Navigator.pop(ctx, id),
+            ),
+          ListTile(
+            leading: const Icon(Icons.add_rounded, color: NkColors.accent),
+            title: const Text('Yeni grup'),
+            onTap: () async {
+              final name = await nkPrompt(ctx, title: 'Yeni grup', hint: 'ör. Türkiye', action: 'Ekle');
+              if (name == null || name.isEmpty || !ctx.mounted) return;
+              Navigator.pop(ctx, ref.read(groupProvider.notifier).add(name).id);
+            },
+          ),
+        ]),
+      );
+    });
+    if (target == null || !mounted) return;
+    ref.read(configListProvider.notifier).setGroup(movable, target);
+    setState(_checked.clear);
+    nkToast(context, '${movable.length} profil taşındı');
+  }
+
+  Future<void> _multiMenu(String v) async {
+    final checked = ref.read(configListProvider).where((c) => _checked.contains(c.id)).toList();
     switch (v) {
-      case 'edit':
-        context.push('/profile/${c.id}');
-      case 'share':
-        showShareSheet(context, c);
-      case 'copy':
-        final l = linksFor([c]);
-        if (l.isNotEmpty) nkCopy(context, l, label: 'Bağlantı');
+      case 'move':
+        await _moveChecked(checked);
       case 'dup':
-        ref.read(configListProvider.notifier).duplicate(c.id);
-        nkToast(context, 'Kopya oluşturuldu');
-      case 'test':
-        ref.read(latencyTesterProvider.notifier).test([c]);
-      case 'delete':
-        final ok = await nkConfirm(context,
-            title: 'Profil silinsin mi?', message: c.name, confirm: 'Sil', destructive: true);
-        if (ok) ref.read(configListProvider.notifier).removeMany({c.id});
+        for (final c in checked) {
+          if (LockedProfiles.isLocked(c)) continue;
+          final n = ref.read(configListProvider.notifier);
+          final copy = n.duplicate(c.id);
+          if (ref.read(groupProvider).any((g) => g.id == c.group)) n.setGroup({copy.id}, c.group);
+        }
+        setState(_checked.clear);
+      case 'share':
+        final links = linksFor(checked);
+        if (links.isNotEmpty) await Share.share(links);
+      case 'json':
+        await shareProfileFile(checked);
+      case 'lock':
+        await exportLockedFlow(context, checked);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final all = ref.watch(configListProvider);
-    final subs = ref.watch(subscriptionProvider);
-    final selected = ref.watch(selectedConfigProvider);
+    final tabs = ref.watch(groupTabsProvider);
     final testing = ref.watch(latencyTesterProvider);
-    final activeId = ref.watch(connectionProvider.select((s) => s.isConnected ? s.activeConfig?.id : null));
-    final visible = _visible(all);
-
-    if (_group != '*' && _group != kLocalGroup && !subs.any((s) => s.id == _group)) {
-      _group = '*';
-    }
-    final currentSub = subs.where((s) => s.id == _group).firstOrNull;
+    final controller = _controllerFor([for (final t in tabs) t.$1]);
+    final visible = _searching ? _matches(all) : _inGroup(all, _group);
 
     return PopScope(
       canPop: !_multi && !_searching,
@@ -180,166 +279,183 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
           _search.clear();
         });
       },
-      child: NkScaffold(
-        appBar: _multi ? _multiBar(visible) : _normalBar(visible, testing),
-        floatingActionButton: _multi
-            ? null
-            : Padding(
-                // keep clear of the floating navigation bar
-                padding: const EdgeInsets.only(bottom: 84),
-                child: NkFab(icon: Icons.add_rounded, label: 'Ekle', onPressed: () => showAddSheet(context, ref)),
+      child: Scaffold(
+        key: _scaffold,
+        drawer: const AppDrawer(),
+        appBar: _multi
+            ? _multiBar(visible)
+            : _searching
+                ? _searchBar()
+                : _normalBar(visible, testing.isNotEmpty, controller, tabs),
+        floatingActionButton: const ConnectButton(),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+        bottomNavigationBar: const ConnectionBar(),
+        body: _searching
+            ? _list(visible, testing)
+            : TabBarView(
+                controller: controller,
+                children: [for (final (id, _) in tabs) _groupPage(id, all, testing)],
               ),
-        body: Column(
-          children: [
-            _GroupBar(
-              group: _group,
-              all: all,
-              subs: subs,
-              onChanged: (g) => setState(() => _group = g),
-            ),
-            Expanded(
-              child: all.isEmpty
-                  ? NkEmptyState(
-                      icon: Icons.dns_outlined,
-                      title: 'Henüz profil yok',
-                      message: 'Panodan bağlantı yapıştırın, abonelik ekleyin ya da elle oluşturun.',
-                      action: SizedBox(
-                        width: 220,
-                        child: NkPillButton(
-                          label: 'PROFİL EKLE',
-                          icon: Icons.add_rounded,
-                          height: 48,
-                          onPressed: () => showAddSheet(context, ref),
-                        ),
-                      ),
-                    )
-                  : RefreshIndicator(
-                      color: NkColors.accent,
-                      backgroundColor: NkColors.surface2,
-                      onRefresh: () async {
-                        if (currentSub != null) {
-                          await ref.read(subscriptionProvider.notifier).refresh(currentSub.id);
-                        } else {
-                          await ref.read(latencyTesterProvider.notifier).test(visible.where((c) => c.info.ready).toList());
-                        }
-                      },
-                      child: ListView(
-                        padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.xs, NkSpace.lg, NkSpace.navClearance + 40),
-                        children: [
-                          if (currentSub != null) _SubscriptionCard(sub: currentSub, count: visible.length),
-                          if (visible.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.only(top: 48),
-                              child: NkEmptyState(icon: Icons.search_off_rounded, title: 'Eşleşen profil yok'),
-                            ),
-                          for (final c in visible)
-                            ProfileTile(
-                              config: c,
-                              selected: !_multi && c.id == selected?.id,
-                              testing: testing.contains(c.id),
-                              multiSelect: _multi,
-                              checked: _checked.contains(c.id),
-                              onTap: () => _onTap(c),
-                              onLongPress: () {
-                                HapticFeedback.mediumImpact();
-                                setState(() => _checked.add(c.id));
-                              },
-                              trailing: _multi
-                                  ? null
-                                  : PopupMenuButton<String>(
-                                      icon: Icon(
-                                        c.id == activeId ? Icons.bolt_rounded : Icons.more_vert_rounded,
-                                        color: c.id == activeId ? NkColors.success : NkColors.text3,
-                                        size: 20,
-                                      ),
-                                      onSelected: (v) => _rowMenu(c, v),
-                                      itemBuilder: (_) => LockedProfiles.isLocked(c)
-                                          ? [
-                                              _item('test', Icons.speed_rounded, 'Gecikme testi'),
-                                              const PopupMenuDivider(),
-                                              _item('delete', Icons.delete_outline_rounded, 'Sil', danger: true),
-                                            ]
-                                          : [
-                                        _item('edit', Icons.edit_outlined, 'Düzenle'),
-                                        _item('share', Icons.qr_code_rounded, 'QR ile paylaş'),
-                                        _item('copy', Icons.link_rounded, 'Bağlantıyı kopyala'),
-                                        _item('test', Icons.speed_rounded, 'Gecikme testi'),
-                                        _item('dup', Icons.copy_all_rounded, 'Çoğalt'),
-                                        const PopupMenuDivider(),
-                                        _item('delete', Icons.delete_outline_rounded, 'Sil', danger: true),
-                                      ],
-                                    ),
-                            ),
-                        ],
-                      ),
-                    ),
-            ),
-          ],
-        ),
       ),
     );
   }
 
-  PreferredSizeWidget _normalBar(List<VpnConfig> visible, Set<String> testing) {
+  Widget _groupPage(String group, List<VpnConfig> all, Set<String> testing) {
+    final list = _inGroup(all, group);
+    final sub = ref.watch(subscriptionProvider).where((s) => s.id == group).firstOrNull;
+    if (list.isEmpty && sub == null) {
+      return NkEmptyState(
+        icon: Icons.dns_outlined,
+        title: all.isEmpty ? 'Henüz profil yok' : 'Bu grupta profil yok',
+        message: 'Panodan bağlantı yapıştırın, abonelik ekleyin ya da elle oluşturun.',
+        action: SizedBox(
+          width: 220,
+          child: NkPillButton(label: 'Profil ekle', icon: Icons.add_rounded, onPressed: _add),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      color: NkColors.accent,
+      backgroundColor: NkColors.surface2,
+      onRefresh: () async {
+        if (sub != null) {
+          await ref.read(subscriptionProvider.notifier).refresh(sub.id);
+        } else {
+          await ref.read(latencyTesterProvider.notifier).test(list.where((c) => c.info.ready).toList());
+        }
+      },
+      child: _list(list, testing, header: [
+        if (sub != null) _SubscriptionCard(sub: sub, count: list.length),
+        if (!_multi && list.where((c) => c.info.ready).length > 1)
+          AutoTile(
+            selected: ref.watch(autoGroupProvider) == group,
+            onTap: () => ref.read(selectedIdProvider.notifier).select('auto:$group'),
+          ),
+      ]),
+    );
+  }
+
+  Widget _list(List<VpnConfig> list, Set<String> testing, {List<Widget> header = const []}) {
+    final auto = ref.watch(autoGroupProvider);
+    final selectedId = auto == null ? ref.watch(selectedConfigProvider)?.id : null;
+    final activeId = ref.watch(connectionProvider.select((s) => s.isConnected ? s.activeConfig?.id : null));
+    if (list.isEmpty && header.isEmpty) {
+      return const NkEmptyState(icon: Icons.search_off_rounded, title: 'Eşleşen profil yok');
+    }
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(NkSpace.md, NkSpace.md, NkSpace.md, 56),
+      itemCount: header.length + list.length,
+      itemBuilder: (context, i) {
+        if (i < header.length) return header[i];
+        final c = list[i - header.length];
+        return ProfileTile(
+          config: c,
+          selected: !_multi && c.id == selectedId,
+          connected: c.id == activeId,
+          testing: testing.contains(c.id),
+          multiSelect: _multi,
+          checked: _checked.contains(c.id),
+          onTap: () => _onTap(c),
+          onLongPress: () {
+            HapticFeedback.mediumImpact();
+            setState(() => _checked.add(c.id));
+          },
+          onTest: () => _test([c]),
+          onShare: () => showShareSheet(context, c),
+          onEdit: () => context.push('/profile/${c.id}'),
+          onDelete: () => _delete(c),
+        );
+      },
+    );
+  }
+
+  PreferredSizeWidget _normalBar(
+      List<VpnConfig> visible, bool testing, TabController controller, List<(String, String)> tabs) {
     return AppBar(
-      title: _searching
-          ? TextField(
-              controller: _search,
-              autofocus: true,
-              onChanged: (_) => setState(() {}),
-              style: NkText.body,
-              decoration: const InputDecoration(
-                hintText: 'Ad, adres veya protokol ara',
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                contentPadding: EdgeInsets.zero,
-              ),
-            )
-          : const Text('Profiller'),
+      titleSpacing: 0,
+      leading: IconButton(
+        tooltip: 'Menü',
+        icon: const Icon(Icons.menu_rounded),
+        onPressed: () => _scaffold.currentState?.openDrawer(),
+      ),
+      title: const NkWordmark(),
       actions: [
         IconButton(
-          tooltip: _searching ? 'Aramayı kapat' : 'Ara',
-          onPressed: () => setState(() {
-            _searching = !_searching;
-            if (!_searching) _search.clear();
-          }),
-          icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded),
-        ),
-        IconButton(
-          tooltip: 'Tümünü test et',
-          onPressed: testing.isNotEmpty
-              ? null
-              : () => ref.read(latencyTesterProvider.notifier).test(visible.where((c) => c.info.ready).toList()),
-          icon: testing.isNotEmpty
+          tooltip: 'Gecikmeleri test et',
+          onPressed: testing ? null : () => _test(visible),
+          icon: testing
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.speed_rounded),
+              : const Icon(Icons.bolt_outlined),
         ),
+        IconButton(tooltip: 'Profil ekle', onPressed: _add, icon: const Icon(Icons.add_rounded)),
         PopupMenuButton<String>(
+          tooltip: 'Diğer',
           onSelected: _menu,
           itemBuilder: (_) => [
+            _item('search', Icons.search_rounded, 'Ara'),
+            const PopupMenuDivider(),
             _check('sort-manual', 'Ekleme sırası', _sort == _Sort.manual),
             _check('sort-name', 'Ada göre', _sort == _Sort.name),
             _check('sort-latency', 'Gecikmeye göre', _sort == _Sort.latency),
             _check('sort-protocol', 'Protokole göre', _sort == _Sort.protocol),
             const PopupMenuDivider(),
             _item('update-subs', Icons.sync_rounded, 'Abonelikleri güncelle'),
-            _item('subs', Icons.cloud_outlined, 'Abonelikleri yönet'),
-            const PopupMenuDivider(),
             _item('export', Icons.ios_share_rounded, 'Tüm bağlantıları paylaş'),
             _item('backup', Icons.save_alt_rounded, 'Yedekle'),
             _item('restore', Icons.settings_backup_restore_rounded, 'Yedekten geri yükle'),
           ],
         ),
       ],
+      bottom: TabBar(
+        controller: controller,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelColor: NkColors.accent,
+        unselectedLabelColor: NkColors.text2,
+        labelStyle: NkText.label.copyWith(fontWeight: FontWeight.w700),
+        unselectedLabelStyle: NkText.label,
+        tabs: [for (final (_, name) in tabs) Tab(text: name, height: 42)],
+      ),
+    );
+  }
+
+  PreferredSizeWidget _searchBar() {
+    return AppBar(
+      leading: IconButton(
+        tooltip: 'Aramayı kapat',
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => setState(() {
+          _searching = false;
+          _search.clear();
+        }),
+      ),
+      titleSpacing: 0,
+      title: TextField(
+        controller: _search,
+        autofocus: true,
+        onChanged: (_) => setState(() {}),
+        style: NkText.body,
+        decoration: const InputDecoration(
+          hintText: 'Ad, adres veya protokol ara',
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          filled: false,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
     );
   }
 
   PreferredSizeWidget _multiBar(List<VpnConfig> visible) {
     return AppBar(
       backgroundColor: NkColors.surface,
-      leading: IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => setState(_checked.clear)),
+      leading: IconButton(
+        tooltip: 'Seçimi bırak',
+        icon: const Icon(Icons.close_rounded),
+        onPressed: () => setState(_checked.clear),
+      ),
       title: Text('${_checked.length} seçildi'),
       actions: [
         IconButton(
@@ -349,32 +465,10 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
         ),
         IconButton(
           tooltip: 'Test et',
-          icon: const Icon(Icons.speed_rounded),
+          icon: const Icon(Icons.bolt_outlined),
           onPressed: () {
-            final list = ref.read(configListProvider).where((c) => _checked.contains(c.id) && c.info.ready).toList();
-            ref.read(latencyTesterProvider.notifier).test(list);
+            _test(ref.read(configListProvider).where((c) => _checked.contains(c.id)).toList());
             setState(_checked.clear);
-          },
-        ),
-        IconButton(
-          tooltip: 'Kilitli dosya oluştur',
-          icon: const Icon(Icons.lock_outline_rounded),
-          onPressed: () {
-            final list = ref.read(configListProvider).where((c) => _checked.contains(c.id)).toList();
-            exportLockedFlow(context, list);
-          },
-        ),
-        IconButton(
-          tooltip: 'JSON dosyası olarak paylaş',
-          icon: const Icon(Icons.data_object_rounded),
-          onPressed: () => shareProfileFile(ref.read(configListProvider).where((c) => _checked.contains(c.id)).toList()),
-        ),
-        IconButton(
-          tooltip: 'Paylaş',
-          icon: const Icon(Icons.ios_share_rounded),
-          onPressed: () {
-            final links = linksFor(ref.read(configListProvider).where((c) => _checked.contains(c.id)));
-            if (links.isNotEmpty) Share.share(links);
           },
         ),
         IconButton(
@@ -382,16 +476,27 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
           icon: const Icon(Icons.delete_outline_rounded, color: NkColors.danger),
           onPressed: _deleteChecked,
         ),
+        PopupMenuButton<String>(
+          tooltip: 'Diğer',
+          onSelected: _multiMenu,
+          itemBuilder: (_) => [
+            _item('move', Icons.drive_file_move_outline, 'Gruba taşı'),
+            _item('dup', Icons.copy_all_rounded, 'Çoğalt'),
+            _item('share', Icons.ios_share_rounded, 'Bağlantıları paylaş'),
+            _item('json', Icons.data_object_rounded, 'JSON dosyası olarak paylaş'),
+            _item('lock', Icons.lock_outline_rounded, 'Kilitli dosya oluştur'),
+          ],
+        ),
       ],
     );
   }
 
-  PopupMenuItem<String> _item(String v, IconData icon, String label, {bool danger = false}) => PopupMenuItem(
+  PopupMenuItem<String> _item(String v, IconData icon, String label) => PopupMenuItem(
         value: v,
         child: Row(children: [
-          Icon(icon, size: 20, color: danger ? NkColors.danger : NkColors.text2),
+          Icon(icon, size: 20, color: NkColors.text2),
           const SizedBox(width: NkSpace.md),
-          Text(label, style: TextStyle(color: danger ? NkColors.danger : NkColors.text)),
+          Text(label),
         ]),
       );
 
@@ -404,62 +509,6 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> {
           Text(label),
         ]),
       );
-}
-
-class _GroupBar extends StatelessWidget {
-  const _GroupBar({required this.group, required this.all, required this.subs, required this.onChanged});
-  final String group;
-  final List<VpnConfig> all;
-  final List<Subscription> subs;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    int count(String g) => all.where((c) => c.group == g).length;
-    final groups = <(String, String, int)>[
-      ('*', 'Tümü', all.length),
-      if (count(kLocalGroup) > 0 || subs.isEmpty) (kLocalGroup, 'Yerel', count(kLocalGroup)),
-      for (final s in subs) (s.id, s.name, count(s.id)),
-    ];
-    return SizedBox(
-      height: 54,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, 10),
-        itemCount: groups.length,
-        separatorBuilder: (_, __) => const SizedBox(width: NkSpace.sm),
-        itemBuilder: (_, i) {
-          final g = groups[i];
-          final sel = g.$1 == group;
-          return GestureDetector(
-            onTap: () => onChanged(g.$1),
-            child: AnimatedContainer(
-              duration: NkMotion.normal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: sel
-                    ? NkColors.accentGradient
-                    : const LinearGradient(colors: [NkColors.glassTop, NkColors.glassBottom]),
-                borderRadius: BorderRadius.circular(NkRadius.pill),
-                border: sel ? null : Border.all(color: NkColors.border),
-                boxShadow: sel ? NkShadow.glow(NkColors.accent, .3, 14) : null,
-              ),
-              child: Text(
-                '${g.$2}  ${g.$3}',
-                style: TextStyle(
-                  fontFamily: NkText.family,
-                  color: sel ? NkColors.onAccent : NkColors.text2,
-                  fontWeight: sel ? FontWeight.w800 : FontWeight.w600,
-                  fontSize: 13,
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
 }
 
 class _SubscriptionCard extends ConsumerWidget {

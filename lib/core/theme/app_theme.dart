@@ -51,28 +51,6 @@ abstract final class AppTheme {
           systemNavigationBarColor: NkColors.surface,
         ),
       ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: NkColors.surface,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: NkColors.accentSoft(.16),
-        height: 68,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        iconTheme: WidgetStateProperty.resolveWith((s) => IconThemeData(
-              size: 24,
-              color: s.contains(WidgetState.selected)
-                  ? NkColors.accent
-                  : NkColors.text3,
-            )),
-        labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
-              fontSize: 12,
-              fontWeight: s.contains(WidgetState.selected)
-                  ? FontWeight.w600
-                  : FontWeight.w500,
-              color: s.contains(WidgetState.selected)
-                  ? NkColors.text
-                  : NkColors.text3,
-            )),
-      ),
       cardTheme: CardThemeData(
         color: NkColors.surface,
         surfaceTintColor: Colors.transparent,
@@ -111,7 +89,7 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0x0DFFFFFF),
+        fillColor: NkColors.bg,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
             horizontal: NkSpace.lg, vertical: 14),
@@ -150,7 +128,7 @@ abstract final class AppTheme {
           foregroundColor: NkColors.onAccent,
           minimumSize: const Size(64, 48),
           textStyle: NkText.button,
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(NkRadius.md)),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -159,7 +137,7 @@ abstract final class AppTheme {
           minimumSize: const Size(64, 48),
           side: const BorderSide(color: NkColors.border),
           textStyle: NkText.button,
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(NkRadius.md)),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -172,15 +150,15 @@ abstract final class AppTheme {
         backgroundColor: NkColors.accent,
         foregroundColor: NkColors.onAccent,
         elevation: 2,
-        shape: StadiumBorder(),
+        shape: CircleBorder(),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: Color(0xFF121317),
+        backgroundColor: NkColors.surface,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         dragHandleColor: NkColors.text3,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -209,7 +187,7 @@ abstract final class AppTheme {
             borderRadius: BorderRadius.circular(NkRadius.md)),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: NkColors.glassTop,
+        backgroundColor: NkColors.surface2,
         selectedColor: NkColors.accentSoft(.18),
         side: const BorderSide(color: NkColors.border),
         labelStyle: const TextStyle(

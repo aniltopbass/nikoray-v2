@@ -34,6 +34,13 @@ class VpnConfig {
 
   ProtocolInfo get info => ProtocolInfo.of(protocol);
 
+  /// `host:port`, or empty when the profile has no known address (custom JSON).
+  String get address => host.isEmpty ? '' : '$host:$port';
+
+  /// False for UDP servers and unknown addresses, which a TCP ping cannot test.
+  bool get pingable =>
+      info.pingable && host.isNotEmpty && settings['naiveProto'] != 'quic' && settings['mieruTransport'] != 'UDP';
+
   String get network => (settings['network'] ?? 'tcp').toString();
 
   /// none | tls | reality — normalised across old and new key names.
@@ -53,7 +60,7 @@ class VpnConfig {
     final parts = <String>[];
     if (info.hasTransport) parts.add(network);
     if (security != 'none') parts.add(security);
-    if (protocol == 'shadowsocks') parts.add((settings['method'] ?? '').toString());
+    if (protocol == 'shadowsocks' || protocol == 'shadowtls') parts.add((settings['method'] ?? '').toString());
     return parts.where((p) => p.isNotEmpty).join(' · ');
   }
 
@@ -84,8 +91,9 @@ class VpnConfig {
       );
 
   /// Identity used to de-duplicate imports (same server + same credentials).
+  // Hysteria servers saved by older versions are stored as udp-custom.
   String get fingerprint =>
-      '$protocol|$host|$port|${settings['uuid'] ?? settings['password'] ?? settings['secretKey'] ?? ''}';
+      '${protocol == 'udp-custom' ? 'hysteria' : protocol}|$host|$port|${settings['uuid'] ?? settings['password'] ?? settings['secretKey'] ?? settings['authStr'] ?? settings['json'] ?? ''}';
 
   Map<String, dynamic> toJson() => {
         'id': id,

@@ -20,8 +20,10 @@ abstract final class ShareLink {
   static const schemes = [
     'vmess://', 'vless://', 'trojan://', 'ss://', 'socks://', 'socks5://',
     'wireguard://', 'wg://', 'hysteria2://', 'hy2://', 'tuic://', 'hysteria://',
-    'ssh://', 'slowdns://',
+    'ssh://', 'slowdns://', 'anytls://', 'trojan-go://', 'naive+https://', 'naive+quic://', 'mierus://',
   ];
+
+  static const _udpCustomPort = 36712;
 
   /// SSH seller format `host:port@user:pass`; a port range (`1-65535`) means UDP Custom.
   static final _account = RegExp(r'^([A-Za-z0-9.\-]+):(\d{1,5}(?:-\d{1,5})?)@([^:@\s]+):(\S+)$');
@@ -71,6 +73,10 @@ abstract final class ShareLink {
       if (lower.startsWith('hysteria://')) return _hysteria1(l, group);
       if (lower.startsWith('ssh://')) return _ssh(l, group);
       if (lower.startsWith('slowdns://')) return _slowdns(l, group);
+      if (lower.startsWith('anytls://')) return _anytls(l, group);
+      if (lower.startsWith('trojan-go://')) return _trojanGo(l, group);
+      if (lower.startsWith('naive+')) return _naive(l, group);
+      if (lower.startsWith('mierus://')) return _mieru(l, group);
       final m = _account.firstMatch(l);
       if (m != null) return _account2(m, group);
     } catch (_) {
@@ -219,6 +225,8 @@ abstract final class ShareLink {
       name = Uri.decodeComponent(rest.substring(hash + 1));
       rest = rest.substring(0, hash);
     }
+    final question = rest.indexOf('?');
+    final plugin = question < 0 ? '' : Uri.splitQueryString(rest.substring(question + 1))['plugin'] ?? '';
     rest = rest.split('?').first.replaceAll(RegExp(r'/$'), '');
     String method, password, host;
     int port;
@@ -245,6 +253,28 @@ abstract final class ShareLink {
       password = mp.substring(i + 1);
       host = hp.host;
       port = hp.port;
+    }
+    // SIP002 plugin: "shadow-tls;host=…;password=…;version=3"
+    if (plugin.startsWith('shadow-tls')) {
+      final o = {
+        // Values may hold backslash-escaped separators (SIP003).
+        for (final m in RegExp(r';([^=;]+)=((?:[^;\\]|\\.)*)').allMatches(plugin))
+          m[1]!: m[2]!.replaceAllMapped(RegExp(r'\\(.)'), (e) => e[1]!),
+      };
+      return _make(
+        protocol: 'shadowtls',
+        name: name,
+        host: host,
+        port: port,
+        settings: {
+          'method': method.toLowerCase(),
+          'password': password,
+          'sni': o['host'] ?? '',
+          'tlsPassword': o['password'] ?? '',
+          'tlsVersion': o['version'] ?? '3',
+        },
+        group: group,
+      );
     }
     return _make(
       protocol: 'shadowsocks',
@@ -346,22 +376,109 @@ abstract final class ShareLink {
     );
   }
 
+  /// Hysteria v1. UDP Custom servers use the same link, on their usual port.
   static VpnConfig _hysteria1(String link, String group) {
     final u = Uri.parse(link);
     final q = u.queryParameters;
+    final port = u.hasPort ? u.port : _udpCustomPort;
     return _make(
-      protocol: 'udp-custom',
+      protocol: port == _udpCustomPort ? 'udp-custom' : 'hysteria',
       name: _name(u, ''),
       host: u.host,
-      port: u.hasPort ? u.port : 36712,
+      port: port,
       settings: {
         'authStr': q['auth'] ?? q['auth_str'] ?? Uri.decodeComponent(u.userInfo),
         'sni': q['peer'] ?? q['sni'] ?? '',
-        'allowInsecure': (q['insecure'] ?? '1') == '1',
+        'allowInsecure': (q['insecure'] ?? (port == _udpCustomPort ? '1' : '0')) == '1',
         'upMbps': int.tryParse(q['upmbps'] ?? '') ?? 50,
         'downMbps': int.tryParse(q['downmbps'] ?? '') ?? 100,
         'obfs': q['obfsParam'] ?? q['obfs'] ?? '',
         'alpn': q['alpn'] ?? '',
+      },
+      group: group,
+    );
+  }
+
+  static bool _on(String? v) => v == '1' || v == 'true';
+
+  static VpnConfig _anytls(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    return _make(
+      protocol: 'anytls',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 443,
+      settings: {
+        'password': Uri.decodeComponent(u.userInfo),
+        'sni': q['sni'] ?? '',
+        'alpn': q['alpn'] ?? '',
+        'fp': q['fp'] ?? '',
+        'allowInsecure': _on(q['insecure'] ?? q['allowInsecure']),
+      },
+      group: group,
+    );
+  }
+
+  /// trojan-go://password@host:port?sni=&type=ws&host=&path=&encryption=ss;method;password#name
+  static VpnConfig _trojanGo(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    final enc = (q['encryption'] ?? '').split(';');
+    final ss = enc.length >= 3 && enc.first == 'ss';
+    return _make(
+      protocol: 'trojan-go',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 443,
+      settings: {
+        'password': Uri.decodeComponent(u.userInfo),
+        'sni': q['sni'] ?? '',
+        'fp': q['fp'] ?? '',
+        'allowInsecure': _on(q['allowInsecure'] ?? q['insecure']),
+        'network': q['type'] == 'ws' ? 'ws' : 'tcp',
+        'path': q['path'] ?? '',
+        'reqHost': q['host'] ?? '',
+        'ssMethod': ss ? enc[1].toLowerCase() : '',
+        'ssPassword': ss ? enc.sublist(2).join(';') : '',
+      },
+      group: group,
+    );
+  }
+
+  /// naive+https://user:pass@host:port#name · naive+quic://…
+  static VpnConfig _naive(String link, String group) {
+    final u = Uri.parse(link);
+    final (user, pass) = _userPass(u);
+    return _make(
+      protocol: 'naive',
+      name: _name(u, ''),
+      host: u.host,
+      port: u.hasPort ? u.port : 443,
+      settings: {'user': user, 'password': pass, 'naiveProto': u.scheme == 'naive+quic' ? 'quic' : 'https'},
+      group: group,
+    );
+  }
+
+  /// mierus://user:pass@host?port=2999&protocol=TCP&multiplexing=…; port and protocol come in
+  /// pairs and may repeat. The first pair is used; a range is kept in `ports`.
+  static VpnConfig _mieru(String link, String group) {
+    final u = Uri.parse(link);
+    final q = u.queryParameters;
+    final all = u.queryParametersAll;
+    final (user, pass) = _userPass(u);
+    final spec = all['port']?.first ?? '${u.port}';
+    return _make(
+      protocol: 'mieru',
+      name: _name(u, q['profile'] ?? ''),
+      host: u.host,
+      port: int.tryParse(spec.split('-').first) ?? 0,
+      settings: {
+        'user': user,
+        'password': pass,
+        'ports': spec.contains('-') ? spec : '',
+        'mieruTransport': (all['protocol']?.first ?? 'TCP').toUpperCase(),
+        'multiplexing': q['multiplexing'] ?? 'MULTIPLEXING_LOW',
       },
       group: group,
     );
@@ -559,6 +676,7 @@ abstract final class ShareLink {
         final cred = '${Uri.encodeComponent(v('uuid'))}:${Uri.encodeComponent(v('password'))}';
         return 'tuic://$cred@$hostPart:${c.port}?${query(q)}#$name';
       case 'udp-custom':
+      case 'hysteria':
         final q = <String, String>{
           'auth': v('authStr'),
           if (v('sni').isNotEmpty) 'peer': v('sni'),
@@ -566,8 +684,45 @@ abstract final class ShareLink {
           'upmbps': v('upMbps', '50'),
           'downmbps': v('downMbps', '100'),
           if (v('obfs').isNotEmpty) 'obfsParam': v('obfs'),
+          if (v('alpn').isNotEmpty) 'alpn': v('alpn'),
         };
         return 'hysteria://$hostPart:${c.port}?${query(q)}#$name';
+      case 'anytls':
+        final q = <String, String>{
+          if (v('sni').isNotEmpty) 'sni': v('sni'),
+          if (v('alpn').isNotEmpty) 'alpn': v('alpn'),
+          if (v('fp').isNotEmpty) 'fp': v('fp'),
+          if (s['allowInsecure'] == true) 'insecure': '1',
+        };
+        return 'anytls://${Uri.encodeComponent(v('password'))}@$hostPart:${c.port}?${query(q)}#$name';
+      case 'shadowtls':
+        String esc(String x) => x.replaceAllMapped(RegExp(r'[\\;=]'), (m) => '\\${m[0]}');
+        final plugin = 'shadow-tls;host=${esc(v('sni'))};password=${esc(v('tlsPassword'))};version=${v('tlsVersion', '3')}';
+        return 'ss://${_b64url('${v('method')}:${v('password')}')}@$hostPart:${c.port}?${query({'plugin': plugin})}#$name';
+      case 'trojan-go':
+        final ws = v('network') == 'ws';
+        final q = <String, String>{
+          if (v('sni').isNotEmpty) 'sni': v('sni'),
+          'type': ws ? 'ws' : 'original',
+          if (ws && v('reqHost').isNotEmpty) 'host': v('reqHost'),
+          if (ws) 'path': v('path').isEmpty ? '/' : v('path'),
+          if (v('ssMethod').isNotEmpty) 'encryption': 'ss;${v('ssMethod')};${v('ssPassword')}',
+          if (v('fp').isNotEmpty) 'fp': v('fp'),
+          if (s['allowInsecure'] == true) 'allowInsecure': '1',
+        };
+        return 'trojan-go://${Uri.encodeComponent(v('password'))}@$hostPart:${c.port}?${query(q)}#$name';
+      case 'naive':
+        final cred = '${Uri.encodeComponent(v('user'))}:${Uri.encodeComponent(v('password'))}';
+        return 'naive+${v('naiveProto', 'https')}://$cred@$hostPart:${c.port}#$name';
+      case 'mieru':
+        final q = <String, String>{
+          'port': v('ports').isEmpty ? '${c.port}' : v('ports'),
+          'protocol': v('mieruTransport', 'TCP'),
+          'multiplexing': v('multiplexing', 'MULTIPLEXING_LOW'),
+          'profile': 'default',
+        };
+        final cred = '${Uri.encodeComponent(v('user'))}:${Uri.encodeComponent(v('password'))}';
+        return 'mierus://$cred@$hostPart?${query(q)}#$name';
       case 'ssh':
         final mode = v('sshMode', 'direct');
         final q = <String, String>{

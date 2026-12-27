@@ -45,6 +45,15 @@ abstract final class Fmt {
     return '$ms ms';
   }
 
+  /// Turkish upper case: i becomes İ, not I.
+  static String upper(String s) => s.replaceAll('i', 'İ').toUpperCase();
+
+  /// Hides the third octet of an IPv4 address; other hosts are returned unchanged.
+  static String maskHost(String host) {
+    final m = RegExp(r'^(\d+)\.(\d+)\.\d+\.(\d+)$').firstMatch(host);
+    return m == null ? host : '${m[1]}.${m[2]}.•••.${m[3]}';
+  }
+
   static String daysLeft(DateTime expire) {
     final d = expire.difference(DateTime.now());
     if (d.isNegative) return 'süresi doldu';

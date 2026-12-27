@@ -10,6 +10,7 @@ import '../models/app_settings.dart';
 import '../models/subscription.dart';
 import '../models/vpn_config.dart';
 import '../providers/config_list_provider.dart';
+import '../providers/group_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/subscription_provider.dart';
 import '../utils/format.dart';
@@ -39,6 +40,7 @@ abstract final class Backup {
       'createdAt': DateTime.now().toIso8601String(),
       'configs': all.where((c) => !LockedProfiles.isLocked(c)).map((c) => c.toJson()).toList(),
       'locked': locked,
+      'groups': ref.read(groupProvider).map((g) => g.toJson()).toList(),
       'subscriptions': ref.read(subscriptionProvider).map((s) => s.toJson()).toList(),
       'settings': ref.read(settingsProvider).toJson(),
       'selected': ref.read(selectedIdProvider),
@@ -78,7 +80,14 @@ abstract final class Backup {
     final subs = (j['subscriptions'] as List? ?? const [])
         .map((e) => Subscription.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
-    ref.read(configListProvider.notifier).replaceAll(configs);
+    final groups = (j['groups'] as List? ?? const [])
+        .map((e) => ProfileGroup.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    // Profiles whose group is not in the backup would be hidden from every tab.
+    final known = {...groups.map((g) => g.id), ...subs.map((s) => s.id)};
+    ref.read(configListProvider.notifier).replaceAll(
+        [for (final c in configs) known.contains(c.group) ? c : c.copyWith(group: kLocalGroup)]);
+    ref.read(groupProvider.notifier).replaceAll(groups);
     ref.read(subscriptionProvider.notifier).replaceAll(subs);
     if (j['settings'] is Map) {
       ref.read(settingsProvider.notifier).replace(AppSettings.fromJson(Map<String, dynamic>.from(j['settings'] as Map)));

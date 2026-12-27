@@ -85,6 +85,14 @@ class ConfigListNotifier extends StateNotifier<List<VpnConfig>> {
     _save();
   }
 
+  void setGroup(Set<String> ids, String group) {
+    state = [for (final c in state) ids.contains(c.id) ? c.copyWith(group: group) : c];
+    _save();
+  }
+
+  void moveGroup(String from, String to) =>
+      setGroup({for (final c in state) if (c.group == from) c.id}, to);
+
   void removeGroup(String group) {
     state = state.where((c) => c.group != group).toList();
     _save();

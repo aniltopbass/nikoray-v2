@@ -215,7 +215,7 @@ class ConnectionNotifier extends StateNotifier<NikoConnectionState> {
     if (locked) {
       _log(LogLevel.info, '${cfg.info.label} · kilitli profil');
     } else {
-      _log(LogLevel.info, '${cfg.info.label} → ${cfg.host}:${cfg.port}'
+      _log(LogLevel.info, '${cfg.info.label}${cfg.address.isEmpty ? '' : ' → ${cfg.address}'}'
           '${cfg.transportSummary.isEmpty ? '' : ' (${cfg.transportSummary})'}');
       final sni = (cfg.settings['sni'] ?? '').toString();
       if (sni.isNotEmpty) _log(LogLevel.info, 'SNI: $sni');
