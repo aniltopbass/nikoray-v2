@@ -8,6 +8,7 @@ import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URLEncoder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -19,9 +20,11 @@ import kotlin.concurrent.thread
  * routing, DNS, per-app filter and hotspot keep working for every protocol.
  *
  *  - libnikotunnel.so  (native/nikotunnel, Go): SSH · SSH+Payload · SSH+SSL · SSH+WebSocket · SlowDNS
- *  - libsingbox.so     (sing-box CLI):          Hysteria2 · TUIC · UDP Custom (Hysteria v1)
+ *  - libsingbox.so     (sing-box CLI):          Hysteria · Hysteria2 · TUIC · AnyTLS · ShadowTLS · sing-box JSON
+ *  - libmihomo.so      (mihomo CLI):            Mieru · Trojan-Go
+ *  - libnaive.so       (naiveproxy):            NaiveProxy
  *
- * Both binaries are packaged as jniLibs so Android extracts them executable.
+ * The binaries are packaged as jniLibs so Android extracts them executable.
  */
 object HelperEngines {
     private const val TAG = "NikoHelper"
@@ -39,14 +42,22 @@ object HelperEngines {
     /** Called when a running helper dies unexpectedly. */
     var onExit: ((String) -> Unit)? = null
 
-    fun kindFor(protocol: String): String? =
+    /** The helper binary for [protocol] (`lib<kind>.so`), or null when Xray dials it itself. */
+    fun kindFor(
+        protocol: String,
+        s: Map<String, Any?>,
+    ): String? =
         when (protocol.lowercase()) {
             "ssh", "slowdns" -> "nikotunnel"
-            "hysteria2", "hy2", "tuic", "udp-custom", "hysteria" -> "singbox"
+            "hysteria2", "hy2", "tuic", "udp-custom", "hysteria", "anytls", "shadowtls" -> "singbox"
+            "mieru", "trojan-go" -> "mihomo"
+            "naive" -> "naive"
+            "custom" -> if (CustomConfig.isSingBox(str(s, "json"))) "singbox" else null
             else -> null
         }
 
-    fun isSshFamily(protocol: String) = kindFor(protocol) == "nikotunnel"
+    /** These servers may carry no UDP at all, so DNS has to go over TCP. */
+    fun needsTcpDns(protocol: String) = protocol.lowercase() in setOf("ssh", "slowdns", "naive", "shadowtls", "http", "https")
 
     /** Starts the helper and waits until it accepts connections. Returns null or an error message. */
     fun start(
@@ -56,28 +67,29 @@ object HelperEngines {
         opt: JSONObject,
     ): String? {
         stop()
-        val kind = kindFor(protocol) ?: return null
-        val exe = File(ctx.applicationInfo.nativeLibraryDir, if (kind == "nikotunnel") "libnikotunnel.so" else "libsingbox.so")
+        val kind = kindFor(protocol, s) ?: return null
+        val exe = File(ctx.applicationInfo.nativeLibraryDir, "lib$kind.so")
         if (!exe.exists()) return "Bu APK'da $kind motoru yok"
         val cfgFile = File(ctx.filesDir, "$kind.json")
         val config =
             try {
-                if (kind == "nikotunnel") nikoTunnelConfig(protocol, s, opt) else singBoxConfig(protocol, s)
+                configFor(kind, protocol, s, opt)
             } catch (e: Exception) {
                 return "Profil hatalı: ${e.message}"
             }
         cfgFile.writeText(config)
 
         val cmd =
-            if (kind == "nikotunnel") {
-                listOf(exe.absolutePath, "-c", cfgFile.absolutePath)
-            } else {
-                listOf(exe.absolutePath, "run", "-c", cfgFile.absolutePath, "-D", ctx.filesDir.absolutePath, "--disable-color")
+            when (kind) {
+                "nikotunnel" -> listOf(exe.absolutePath, "-c", cfgFile.absolutePath)
+                "mihomo" -> listOf(exe.absolutePath, "-d", File(ctx.filesDir, "mihomo").apply { mkdirs() }.absolutePath, "-f", cfgFile.absolutePath)
+                "naive" -> listOf(exe.absolutePath, cfgFile.absolutePath)
+                else -> listOf(exe.absolutePath, "run", "-c", cfgFile.absolutePath, "-D", ctx.filesDir.absolutePath, "--disable-color")
             }
         stopping = false
         val p =
             try {
-                ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(kind == "singbox").start()
+                ProcessBuilder(cmd).directory(ctx.filesDir).redirectErrorStream(kind != "nikotunnel").start()
             } catch (e: Exception) {
                 return "Motor başlatılamadı: ${e.message}"
             }
@@ -109,7 +121,7 @@ object HelperEngines {
                             else -> onLog?.invoke("[SSH] $msg")
                         }
                     } else {
-                        onLog?.invoke("[sing-box] $line")
+                        onLog?.invoke("[$kind] $line")
                     }
                 }
             } catch (_: Exception) {
@@ -181,6 +193,19 @@ object HelperEngines {
         }
 
     // ── config builders ─────────────────────────────────────────────────────
+
+    internal fun configFor(
+        kind: String,
+        protocol: String,
+        s: Map<String, Any?>,
+        opt: JSONObject,
+    ): String =
+        when (kind) {
+            "nikotunnel" -> nikoTunnelConfig(protocol, s, opt)
+            "mihomo" -> mihomoConfig(protocol, s)
+            "naive" -> naiveConfig(s)
+            else -> singBoxConfig(protocol, s)
+        }
 
     private fun str(
         s: Map<String, Any?>,
@@ -315,14 +340,18 @@ object HelperEngines {
         return t
     }
 
+    private fun utls(fingerprint: String) = JSONObject().put("enabled", true).put("fingerprint", fingerprint)
+
     private fun singBoxConfig(
         protocol: String,
         s: Map<String, Any?>,
     ): String {
+        if (protocol.lowercase() == "custom") return singBoxRoot(CustomConfig.parse(str(s, "json")))
         val host = str(s, "host")
         val ip = resolve(host).ifEmpty { host }
         val port = int(s, "port", 443)
         val out = JSONObject().put("tag", "proxy").put("server", ip).put("server_port", port)
+        val extra = JSONArray()
         when (protocol.lowercase()) {
             "hysteria2", "hy2" -> {
                 out.put("type", "hysteria2").put("password", str(s, "password"))
@@ -344,6 +373,33 @@ object HelperEngines {
                     .put("udp_relay_mode", "native")
                     .put("tls", tls(s, host, "h3", false))
             }
+            "anytls" -> {
+                val tls = tls(s, host, null, false)
+                str(s, "fp").takeIf { it.isNotEmpty() }?.let { tls.put("utls", utls(it)) }
+                out.put("type", "anytls").put("password", str(s, "password")).put("tls", tls)
+            }
+            "shadowtls" -> {
+                // Shadowsocks inside a ShadowTLS connection; the front outbound owns the server address.
+                val version = int(s, "tlsVersion", 3)
+                val front =
+                    JSONObject()
+                        .put("tag", "shadowtls-out")
+                        .put("type", "shadowtls")
+                        .put("server", ip)
+                        .put("server_port", port)
+                        .put("version", version)
+                        .put("tls", JSONObject().put("enabled", true).put("server_name", str(s, "sni")).put("utls", utls("chrome")))
+                if (version > 1) front.put("password", str(s, "tlsPassword"))
+                extra.put(front)
+                out.remove("server")
+                out.remove("server_port")
+                out.put("type", "shadowsocks")
+                    .put("method", str(s, "method", "aes-128-gcm"))
+                    .put("password", str(s, "password"))
+                    .put("detour", "shadowtls-out")
+                    // ShadowTLS is TCP only; sing-box servers unpack UDP from this.
+                    .put("udp_over_tcp", true)
+            }
             else -> { // udp-custom / hysteria v1
                 out.put("type", "hysteria")
                     .put("auth_str", str(s, "authStr"))
@@ -353,20 +409,115 @@ object HelperEngines {
                 out.put("tls", tls(s, host, "hysteria", true))
             }
         }
-        return JSONObject()
-            .put("log", JSONObject().put("level", "warn").put("timestamp", false))
-            .put(
+        val outbounds = JSONArray().put(out)
+        for (i in 0 until extra.length()) outbounds.put(extra.get(i))
+        return singBoxRoot(JSONObject().put("outbounds", outbounds))
+    }
+
+    /**
+     * Makes a runnable config of [root]: a whole sing-box config, or a single outbound.
+     * Listeners always come from the app, never from an imported text.
+     */
+    private fun singBoxRoot(root: JSONObject): String {
+        if (!root.has("outbounds")) {
+            return singBoxRoot(JSONObject().put("outbounds", JSONArray().put(root.put("tag", "proxy"))))
+        }
+        CustomConfig.drop(root, "experimental", "services", "log", "inbounds")
+        root.keys().asSequence().filter { it.equals("endpoints", ignoreCase = true) }.forEach { key ->
+            val endpoints = root.optJSONArray(key) ?: return@forEach
+            for (i in 0 until endpoints.length()) endpoints.optJSONObject(i)?.let { CustomConfig.drop(it, "listen_port") }
+        }
+        root.put("log", JSONObject().put("level", "warn").put("timestamp", false))
+        root.put(
+            "inbounds",
+            JSONArray().put(
+                JSONObject().put("type", "socks").put("tag", "socks-in").put("listen", "127.0.0.1").put("listen_port", HELPER_PORT),
+            ),
+        )
+        if (!root.has("dns")) {
+            root.put(
                 "dns",
                 JSONObject().put("servers", JSONArray().put(JSONObject().put("type", "udp").put("tag", "dns-direct").put("server", "1.1.1.1"))),
             )
-            .put(
-                "inbounds",
-                JSONArray().put(
-                    JSONObject().put("type", "socks").put("tag", "socks-in").put("listen", "127.0.0.1").put("listen_port", HELPER_PORT),
-                ),
-            )
-            .put("outbounds", JSONArray().put(out))
-            .put("route", JSONObject().put("final", "proxy").put("default_domain_resolver", "dns-direct"))
+            val route = root.optJSONObject("route") ?: JSONObject().also { root.put("route", it) }
+            route.put("default_domain_resolver", "dns-direct")
+        }
+        // Reading the interface list needs netlink, which Android denies to apps. Not needed here:
+        // the app itself is outside the VPN.
+        root.optJSONObject("route")?.apply {
+            remove("auto_detect_interface")
+            remove("override_android_vpn")
+            remove("default_interface")
+        }
+        return root.toString()
+    }
+
+    private fun mihomoConfig(
+        protocol: String,
+        s: Map<String, Any?>,
+    ): String {
+        val host = str(s, "host")
+        val proxy =
+            JSONObject()
+                .put("name", "proxy")
+                .put("server", resolve(host).ifEmpty { host })
+                .put("password", str(s, "password"))
+                .put("udp", true)
+        if (protocol.lowercase() == "mieru") {
+            proxy.put("type", "mieru")
+                .put("username", str(s, "user"))
+                .put("transport", str(s, "mieruTransport", "TCP"))
+                .put("multiplexing", str(s, "multiplexing", "MULTIPLEXING_LOW"))
+            // mihomo refuses a proxy that has both.
+            val range = str(s, "ports")
+            if (range.isEmpty()) proxy.put("port", int(s, "port", 2999)) else proxy.put("port-range", range)
+        } else {
+            val sni = str(s, "sni").ifEmpty { str(s, "reqHost").ifEmpty { host } }
+            proxy.put("type", "trojan")
+                .put("port", int(s, "port", 443))
+                .put("sni", sni)
+                .put("skip-cert-verify", bool(s, "allowInsecure"))
+            str(s, "fp").takeIf { it.isNotEmpty() }?.let { proxy.put("client-fingerprint", it) }
+            if (str(s, "network") == "ws") {
+                proxy.put("network", "ws").put(
+                    "ws-opts",
+                    JSONObject()
+                        .put("path", str(s, "path", "/"))
+                        .put("headers", JSONObject().put("Host", str(s, "reqHost").ifEmpty { sni })),
+                )
+            }
+            val method = str(s, "ssMethod")
+            if (method.isNotEmpty()) {
+                proxy.put("ss-opts", JSONObject().put("enabled", true).put("method", method).put("password", str(s, "ssPassword")))
+            }
+        }
+        // mihomo reads YAML, and JSON is valid YAML.
+        return JSONObject()
+            .put("socks-port", HELPER_PORT)
+            .put("allow-lan", false)
+            .put("bind-address", "127.0.0.1")
+            .put("mode", "rule")
+            .put("log-level", "warning")
+            .put("find-process-mode", "off")
+            .put("geo-auto-update", false)
+            .put("proxies", JSONArray().put(proxy))
+            .put("rules", JSONArray().put("MATCH,proxy"))
             .toString()
+    }
+
+    private fun naiveConfig(s: Map<String, Any?>): String {
+        fun enc(v: String) = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+        val host = str(s, "host")
+        val user = str(s, "user")
+        val auth = if (user.isEmpty()) "" else "${enc(user)}:${enc(str(s, "password"))}@"
+        val target = if (host.contains(':')) "[$host]" else host
+        val root =
+            JSONObject()
+                .put("listen", "socks://127.0.0.1:$HELPER_PORT")
+                .put("proxy", "${str(s, "naiveProto", "https")}://$auth$target:${int(s, "port", 443)}")
+                .put("log", "")
+        val ip = resolve(host)
+        if (ip.isNotEmpty() && ip != host) root.put("host-resolver-rules", "MAP $host ${if (ip.contains(':')) "[$ip]" else ip}")
+        return root.toString()
     }
 }

@@ -50,4 +50,6 @@ android/app/libs/
 # Helper engines are built / downloaded by CI
 android/app/src/main/jniLibs/*/libnikotunnel.so
 android/app/src/main/jniLibs/*/libsingbox.so
+android/app/src/main/jniLibs/*/libmihomo.so
+android/app/src/main/jniLibs/*/libnaive.so
 native/nikotunnel/nikotunnel

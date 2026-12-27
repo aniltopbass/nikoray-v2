@@ -32,6 +32,7 @@ Plugin 8.11.1, Kotlin 2.2.20, Gradle 8.14, compileSdk 36, targetSdk 35.
 flutter pub get
 flutter analyze --no-fatal-infos   # same flags as CI
 flutter test                       # test/*.dart
+cd android && ./gradlew :app:testDebugUnitTest   # Kotlin engine configs (after one flutter build)
 flutter test test/share_link_test.dart   # one file
 
 # Go helper engine (SSH family + SlowDNS)
@@ -50,12 +51,16 @@ python tool/shots.py build/web shots
 `.gitignore` excludes these; CI fetches or builds them in the `apk` job of
 `.github/workflows/ci.yml`. Copy those steps when building locally.
 
-- `android/app/libs/libv2ray.aar`: Xray-core, latest release of 2dust/AndroidLibXrayLite.
+- `android/app/libs/libv2ray.aar`: Xray-core from 2dust/AndroidLibXrayLite, pinned in CI
+  (`XRAY_LITE_VERSION` + SHA-256) because Xray drops config options in ordinary releases.
   Without it the app builds in stub mode (see `XrayManager.isLibraryPresent`).
 - `android/app/src/main/jniLibs/<abi>/libnikotunnel.so`: `native/nikotunnel` built with
   `CGO_ENABLED=0 GOOS=linux GOARCH=<arch>` (arm64, arm with GOARM=7, amd64).
 - `android/app/src/main/jniLibs/<abi>/libsingbox.so`: the sing-box CLI binary
   (`SING_BOX_VERSION` in CI, currently 1.14.8), renamed.
+- `jniLibs/<abi>/libmihomo.so`: the mihomo Android binary (`MIHOMO_VERSION`), and
+  `libnaive.so` from the official naiveproxy plugin APK (`NAIVE_VERSION`). Both are checked
+  against pinned SHA-256 sums in CI; update the sums with the version.
 - `libtun2socks.so` (hev-socks5-tunnel) *is* committed for arm64-v8a, armeabi-v7a, x86_64.
 
 Release signing reads `android/key.properties`; without it the release build falls
@@ -82,32 +87,40 @@ lib/
   core/
     demo.dart               kShots flag + sample data for screenshot builds only
     models/                 VpnConfig, AppSettings, Subscription, protocol list
+                            (protocols.dart: label, code, engine of every protocol)
     parsers/                share_link.dart (vmess/vless/trojan/ss/socks/wg/ssh/... links),
-                            config_formats.dart (Clash YAML, sing-box JSON, seller lines)
-    providers/              Riverpod StateNotifierProviders (configs, connection,
+                            config_formats.dart (Clash YAML, sing-box JSON, seller lines),
+                            custom_json.dart ("Özel JSON" profiles)
+    providers/              Riverpod StateNotifierProviders (configs, groups, connection,
                             settings, subscriptions, latency, sni) + prefs.dart
-    router/app_router.dart  go_router: StatefulShellRoute with 4 tabs
-                            (/ , /profiles, /tools, /settings) + pushed routes
+    router/app_router.dart  go_router: / is the profile list, everything else is
+                            pushed on top of it from the drawer
     services/               vpn_channel.dart (platform bridge), locked_profiles.dart
                             (.nkr files), backup, geo_data, net_tools
-    theme/                  tokens.dart (NkColors etc., "Aura" design), app_theme.dart
+    theme/                  tokens.dart (NkColors etc., flat NekoBox-like look), app_theme.dart
     utils/format.dart
-  features/<screen>/        home, profiles, tools, settings, logs, about
+  features/<screen>/        shell (drawer), home (connection bar, status sheet), profiles
+                            (list, groups, editor), tools, settings, logs, about
   shared/ui/components.dart shared Nk* widgets (NkScaffold, NkGlass, NkTile, NkField, ...)
 android/app/src/main/kotlin/
   com/nikoray/nikoray/
     NikoVpnPlugin.kt        MethodChannel com.nikoray/vpn + EventChannel com.nikoray/vpn_events
     NikoVpnService.kt       VpnService: TUN, foreground notification, start/stop
     XrayConfigBuilder.kt    builds the Xray JSON (inbounds, outbound, routing, DNS)
+    XrayCompat.kt           rewrites options current Xray refuses (vnext/servers, allowInsecure ->
+                            pinned certificate, mKCP header/seed -> finalmask)
     XrayManager.kt          runs Xray through libv2ray.aar via reflection
     Tun2SocksManager.kt     hev tun2socks: TUN fd -> Xray SOCKS5
-    HelperEngines.kt        starts libnikotunnel.so / libsingbox.so as child processes
+    HelperEngines.kt        starts libnikotunnel / libsingbox / libmihomo / libnaive as child
+                            processes and builds their configs
+    CustomConfig.kt         tells Xray from sing-box text in "Özel JSON" profiles
     NikoTileService.kt      Quick Settings tile; boot receiver in AndroidManifest
   hev/htproxy/TProxyService.kt   JNI binding for libtun2socks.so
 native/nikotunnel/          Go engine: SSH (direct, payload, SSL/SNI, WebSocket), SlowDNS
                             (vendored dnstt in internal/), SOCKS5 + badvpn-udpgw
 tool/                       shots.py, shots_routes.txt, singbox-fixtures/*.json
-test/                       share_link_test, formats_test, widget_test (smoke)
+test/                       share_link_test, formats_test, protocols_test, groups_test,
+                            widget_test (smoke, opens the editor of every protocol)
 ```
 
 ### Data path
@@ -119,7 +132,13 @@ that listens on SOCKS5 127.0.0.1:10810, and Xray uses it as its outbound, so rou
 DNS, per-app rules and hotspot behave the same for every protocol:
 
 - `nikotunnel`: `ssh`, `slowdns`
-- `singbox`: `hysteria2`/`hy2`, `tuic`, `udp-custom`/`hysteria`
+- `singbox`: `hysteria2`/`hy2`, `tuic`, `hysteria`, `udp-custom`, `anytls`, `shadowtls`, sing-box `custom`
+- `mihomo`: `mieru`, `trojan-go`
+- `naive`: `naive` (TCP only)
+
+The Android sing-box release is built without `with_naive_outbound`, hence the separate naive
+binary. `custom` profiles hold a whole Xray/sing-box config or one outbound; the app always
+replaces their inbounds. Servers that may lack UDP get DNS over TCP (`HelperEngines.needsTcpDns`).
 
 SSH chaining (an SSH profile with `chainVia`): Xray starts first and exposes the front
 profile as a SOCKS inbound on 127.0.0.1:10811 (`HelperEngines.CHAIN_PORT`, tag `chain-in`);
@@ -139,7 +158,7 @@ These ports are hard-coded on both sides (`VpnChannel.localHttpPort`,
 - State: `StateNotifier` + `StateNotifierProvider` (flutter_riverpod 2.x). Follow that
   pattern rather than mixing in another state library.
 - Persistence: SharedPreferences, read synchronously through `prefsProvider`. Keys are
-  `configs_v2`, `settings_v2`, `subscriptions_v2`; renaming one drops users' saved data.
+  `configs_v2`, `settings_v2`, `subscriptions_v2`, `groups_v1`; renaming one drops users' saved data.
 - `VpnConfig.settings` is a free-form map. Keys starting with `_` (`_locked`, `_expire`,
   `_lockNote`) are app-internal metadata, not protocol fields.
 - Locked profiles (`.nkr`, AES-GCM, optional HWID/expiry): their server details must
@@ -159,13 +178,13 @@ These ports are hard-coded on both sides (`VpnChannel.localHttpPort`,
   needs `useLegacyPackaging = true` in `android/app/build.gradle.kts`.
 - The IPv6 route is deliberately left off the TUN so dual-stack sites fall back to
   IPv4 (commit on Dec 6, 2026).
-- When adding a protocol: Dart model/parser + `XrayConfigBuilder` (or
-  `HelperEngines.kindFor`) + tests in `test/`; for sing-box protocols also add a
+- When adding a protocol: Dart model/parser + editor fields + `XrayConfigBuilder` (or
+  `HelperEngines.kindFor` and its config) + tests in `test/` and `android/app/src/test/`; for sing-box protocols also add a
   fixture in `tool/singbox-fixtures/`.
 - Commit messages follow Conventional Commits (`feat(ui): ...`, `fix(android): ...`, `ci: ...`).
 
 ## Known gaps
 
-- No Dart tests for providers or the native bridge; Kotlin code has no unit tests.
+- No Dart tests for providers or the native bridge; Kotlin tests cover engine configs only.
 - iOS has no VPN implementation.
 - `analysis_options.yaml` is the default `flutter_lints` set with no custom rules.

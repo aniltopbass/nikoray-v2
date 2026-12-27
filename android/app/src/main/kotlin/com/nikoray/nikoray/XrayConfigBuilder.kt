@@ -15,7 +15,7 @@ object XrayConfigBuilder {
     private const val TAG_DIRECT = "direct"
     private const val TAG_BLOCK = "block"
     private const val TAG_DNS = "dns-out"
-    private const val TAG_FRAGMENT = "fragment"
+    const val TAG_FRAGMENT = "fragment"
     private const val TAG_CHAIN = "chain-front"
     private const val TAG_CHAIN_IN = "chain-in"
     private const val TAG_BALANCER = "lb"
@@ -39,8 +39,10 @@ object XrayConfigBuilder {
         socksPort: Int,
         httpPort: Int,
         opt: JSONObject,
+        pin: CertificatePin = XrayCompat::probeCertificate,
     ): String {
         val p = normalizeProtocol(protocol)
+        val custom = if (p == "custom") CustomConfig.parse(str(s, "json")) else null
         val sniff = opt.optBoolean("sniffing", true)
 
         // ── inbounds ────────────────────────────────────────────────────────
@@ -50,6 +52,16 @@ object XrayConfigBuilder {
         opt.optJSONObject("hotspot")?.takeIf { it.optBoolean("enabled") }?.let { h ->
             inbounds.put(inbound("hotspot-socks", "socks", "0.0.0.0", h.optInt("socksPort", 1080), sniff))
             inbounds.put(inbound("hotspot-http", "http", "0.0.0.0", h.optInt("httpPort", 8080), sniff))
+        }
+
+        // A whole custom config keeps its own outbounds, routing and DNS; the app only owns the
+        // listeners (an imported text must not be able to open ports) and the log level.
+        if (custom != null && custom.has("outbounds")) {
+            CustomConfig.drop(custom, "api", "metrics", "log", "inbounds")
+            custom
+                .put("log", JSONObject().put("loglevel", opt.optString("logLevel", "warning")))
+                .put("inbounds", inbounds)
+            return XrayCompat.modernize(custom, pin).toString()
         }
 
         // ── outbounds ───────────────────────────────────────────────────────
@@ -124,7 +136,7 @@ object XrayConfigBuilder {
         }
 
         val mux = opt.optJSONObject("mux")
-        if (mux != null && mux.optBoolean("enabled")) {
+        if (mux != null && mux.optBoolean("enabled") && custom == null) {
             for ((ob, ms) in members) {
                 val mp = ob.optString("protocol")
                 val muxAllowed =
@@ -220,7 +232,7 @@ object XrayConfigBuilder {
                     .put("enableConcurrency", true),
             )
         }
-        return root.toString()
+        return XrayCompat.modernize(root, pin).toString()
     }
 
     // ── inbound ─────────────────────────────────────────────────────────────
@@ -327,6 +339,7 @@ object XrayConfigBuilder {
                 o.put("protocol", "wireguard")
                 o.put("settings", wg)
             }
+            "custom" -> return CustomConfig.parse(str(s, "json")).put("tag", TAG_PROXY)
             else -> throw IllegalArgumentException("Bu sürümde desteklenmeyen protokol: $p")
         }
         return o
