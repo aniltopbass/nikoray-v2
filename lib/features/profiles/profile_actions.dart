@@ -226,7 +226,8 @@ class _ProtocolCard extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 Future<void> showShareSheet(BuildContext context, VpnConfig c) {
-  final link = LockedProfiles.isLocked(c) ? null : ShareLink.toLink(c);
+  final locked = LockedProfiles.isLocked(c);
+  final link = locked ? null : ShareLink.toLink(c);
   return nkSheet(context, scroll: true, builder: (_) {
     return SafeArea(
       child: SingleChildScrollView(
@@ -234,11 +235,16 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
         child: Column(children: [
           Text(c.name, style: NkText.title, textAlign: TextAlign.center),
           const SizedBox(height: NkSpace.xs),
-          Text([c.info.label, c.address].where((x) => x.isNotEmpty).join(' · '), style: NkText.caption),
+          Text(
+            locked ? '${c.info.label} · Kilitli profil' : [c.info.label, c.address].where((x) => x.isNotEmpty).join(' · '),
+            style: NkText.caption,
+          ),
           const SizedBox(height: NkSpace.xl),
           if (link == null)
-            const NkEmptyState(
-                icon: Icons.link_off_rounded, title: 'Bu protokol için paylaşım bağlantısı yok')
+            NkEmptyState(
+              icon: locked ? Icons.lock_rounded : Icons.link_off_rounded,
+              title: locked ? 'Kilitli profiller paylaşılamaz' : 'Bu protokol için paylaşım bağlantısı yok',
+            )
           else ...[
             Container(
               padding: const EdgeInsets.all(NkSpace.md),
