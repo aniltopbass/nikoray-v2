@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/models/protocols.dart';
 import '../../core/models/vpn_config.dart';
 import '../../core/parsers/config_formats.dart';
+import '../../core/parsers/darktunnel.dart';
 import '../../core/parsers/share_link.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/subscription_provider.dart';
@@ -50,6 +51,34 @@ Future<void> importFromText(BuildContext context, WidgetRef ref, String? text, {
         message: 'Panodaki bağlantı bir abonelik adresine benziyor:\n\n$t',
         confirm: 'Ekle');
     if (ok && context.mounted) await addSubscriptionFlow(context, ref, url: t);
+    return;
+  }
+  final dtLines = t.split(RegExp(r'[\r\n]+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+  if (dtLines.isNotEmpty && dtLines.every((l) => l.toLowerCase().startsWith(DarkTunnel.prefix))) {
+    final dt = DarkTunnel.parseMany(t, group: group);
+    if (dt.configs.isEmpty) {
+      if (dt.lockedCount > 0) {
+        nkToast(context, 'Kilitli DarkTunnel dosyaları (${dt.lockedCount}) çözülemez', error: true);
+      } else if (dt.unsupportedCount > 0) {
+        nkToast(context, 'Bu DarkTunnel protokolü henüz desteklenmiyor', error: true);
+      } else {
+        nkToast(context, 'Geçerli DarkTunnel profili bulunamadı', error: true);
+      }
+      return;
+    }
+    final added = ref.read(configListProvider.notifier).addAll(dt.configs);
+    if (ref.read(selectedIdProvider) == null && dt.configs.isNotEmpty) {
+      ref.read(selectedIdProvider.notifier).select(dt.configs.first.id);
+    }
+    if (!context.mounted) return;
+    final dup = dt.configs.length - added;
+    nkToast(context, [
+      '$added DarkTunnel profili eklendi',
+      if (dup > 0) '$dup zaten vardı',
+      if (dt.lockedCount > 0) '${dt.lockedCount} kilitli atlandı',
+      if (dt.unsupportedCount > 0) '${dt.unsupportedCount} desteklenmiyor',
+      if (dt.skipped > 0) '${dt.skipped} okunamadı',
+    ].join(' · '));
     return;
   }
   final res = ShareLink.parseMany(t, group: group);
@@ -285,7 +314,7 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
             ]),
             const SizedBox(height: NkSpace.md),
           ],
-          if (!LockedProfiles.isLocked(c))
+          if (!LockedProfiles.isLocked(c)) ...[
             NkPillButton(
               label: 'JSON DOSYASI OLARAK PAYLAŞ',
               icon: Icons.data_object_rounded,
@@ -293,6 +322,17 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
               height: 48,
               onPressed: () => shareProfileFile([c]),
             ),
+            if (DarkTunnel.encodeConfig(c) != null) ...[
+              const SizedBox(height: NkSpace.sm),
+              NkPillButton(
+                label: 'DARKTUNNEL (.DARK) PAYLAŞ',
+                icon: Icons.file_upload_outlined,
+                style: NkPillStyle.neutral,
+                height: 48,
+                onPressed: () => shareDarkTunnelFile([c]),
+              ),
+            ],
+          ],
         ]),
       ),
     );
@@ -314,6 +354,23 @@ Future<void> shareProfileFile(List<VpnConfig> configs) async {
   final f = File('${dir.path}/${base.isEmpty ? 'profil' : base}.json');
   await f.writeAsString(ConfigFormats.encodeProfiles(usable));
   await Share.shareXFiles([XFile(f.path, mimeType: 'application/json')], subject: 'NikoRay profil');
+}
+
+/// Shares unlocked compatible [configs] as `.dark` (single) or `.dark.backup` (multi-line).
+Future<void> shareDarkTunnelFile(List<VpnConfig> configs) async {
+  final usable = configs.where((c) => !LockedProfiles.isLocked(c)).toList();
+  final text = usable.length == 1
+      ? (DarkTunnel.encodeConfig(usable.first) ?? '')
+      : DarkTunnel.encodeBackup(usable);
+  if (text.isEmpty) return;
+  final dir = await getTemporaryDirectory();
+  final ext = usable.length == 1 ? 'dark' : 'dark.backup';
+  final base = usable.length == 1
+      ? usable.first.name.replaceAll(RegExp(r'[^\w\-]+'), '_')
+      : 'nikoray-${usable.length}-profil';
+  final f = File('${dir.path}/${base.isEmpty ? 'profil' : base}.$ext');
+  await f.writeAsString(text);
+  await Share.shareXFiles([XFile(f.path, mimeType: 'text/plain')], subject: 'DarkTunnel profil');
 }
 
 /// Creates a locked .nkr file from [configs] (expiry, device binding, note) and shares it.

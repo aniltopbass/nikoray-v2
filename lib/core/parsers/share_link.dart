@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../models/vpn_config.dart';
 import 'config_formats.dart';
+import 'darktunnel.dart';
 
 const _uuid = Uuid();
 
@@ -21,6 +22,7 @@ abstract final class ShareLink {
     'vmess://', 'vless://', 'trojan://', 'ss://', 'socks://', 'socks5://',
     'wireguard://', 'wg://', 'hysteria2://', 'hy2://', 'tuic://', 'hysteria://',
     'ssh://', 'slowdns://', 'anytls://', 'trojan-go://', 'naive+https://', 'naive+quic://', 'mierus://',
+    'darktunnel://',
   ];
 
   static const _udpCustomPort = 36712;
@@ -39,6 +41,11 @@ abstract final class ShareLink {
     var body = text.trim();
     final structured = ConfigFormats.tryParse(body, group: group);
     if (structured != null) return ParseResult(structured, 0);
+    final lines = body.split(RegExp(r'[\r\n]+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    if (lines.isNotEmpty && lines.every((l) => l.toLowerCase().startsWith(DarkTunnel.prefix))) {
+      final dt = DarkTunnel.parseMany(body, group: group);
+      return ParseResult(dt.configs, dt.skipped + dt.lockedCount + dt.unsupportedCount);
+    }
     if (!body.contains('://')) {
       final decoded = tryDecodeB64(body);
       if (decoded != null && decoded.contains('://')) body = decoded;
@@ -77,6 +84,7 @@ abstract final class ShareLink {
       if (lower.startsWith('trojan-go://')) return _trojanGo(l, group);
       if (lower.startsWith('naive+')) return _naive(l, group);
       if (lower.startsWith('mierus://')) return _mieru(l, group);
+      if (lower.startsWith('darktunnel://')) return DarkTunnel.parseOne(l, group: group);
       final m = _account.firstMatch(l);
       if (m != null) return _account2(m, group);
     } catch (_) {
