@@ -1,0 +1,44 @@
+{
+ "log": {
+  "level": "warn",
+  "timestamp": false
+ },
+ "dns": {
+  "servers": [
+   {
+    "server": "1.1.1.1",
+    "tag": "dns-direct",
+    "type": "udp"
+   }
+  ]
+ },
+ "inbounds": [
+  {
+   "listen_port": 10810,
+   "tag": "socks-in",
+   "type": "socks",
+   "listen": "127.0.0.1"
+  }
+ ],
+ "outbounds": [
+  {
+   "server": "203.0.113.5",
+   "password": "secret",
+   "server_port": 443,
+   "tls": {
+    "utls": {
+     "fingerprint": "chrome",
+     "enabled": true
+    },
+    "server_name": "test.example.com",
+    "insecure": true,
+    "enabled": true
+   },
+   "tag": "proxy",
+   "type": "anytls"
+  }
+ ],
+ "route": {
+  "default_domain_resolver": "dns-direct"
+ }
+}

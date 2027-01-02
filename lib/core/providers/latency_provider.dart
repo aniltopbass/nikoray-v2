@@ -23,7 +23,7 @@ class LatencyTester extends StateNotifier<Set<String>> {
     if (s.latencyMode == 'real' && VpnChannel.isSupported && c.info.engine == 'xray') {
       return VpnChannel.measureDelay(c, nativeOptionsFor(s, _ref.read(configListProvider), c), s.testUrl);
     }
-    if (!c.info.pingable) return null;
+    if (!c.pingable) return null;
     return NetTools.tcpPing(c.host, c.port);
   }
 

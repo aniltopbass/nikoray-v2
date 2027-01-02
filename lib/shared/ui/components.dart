@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/models/vpn_config.dart';
-import '../../core/providers/connection_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Feedback helpers
@@ -115,7 +113,7 @@ Future<T?> nkSheet<T>(BuildContext context,
 
 enum NkPillStyle { primary, danger, neutral }
 
-/// Full-width pill button — the primary action of a screen.
+/// Full-width button — the primary action of a screen.
 class NkPillButton extends StatelessWidget {
   const NkPillButton({
     super.key,
@@ -124,7 +122,7 @@ class NkPillButton extends StatelessWidget {
     this.icon,
     this.style = NkPillStyle.primary,
     this.busy = false,
-    this.height = 58,
+    this.height = 50,
   });
 
   final String label;
@@ -144,37 +142,23 @@ class NkPillButton extends StatelessWidget {
             NkPillStyle.danger => NkColors.dangerHi,
             NkPillStyle.neutral => NkColors.text,
           };
-    final decoration = !enabled
-        ? ShapeDecoration(color: NkColors.surface3, shape: const StadiumBorder())
+    final (Color fill, Color line) = !enabled
+        ? (NkColors.surface3, NkColors.surface3)
         : switch (style) {
-            NkPillStyle.primary => ShapeDecoration(
-                gradient: NkColors.accentGradient,
-                shape: const StadiumBorder(),
-                shadows: NkShadow.glow(NkColors.accent, .38, 26),
-              ),
-            NkPillStyle.danger => ShapeDecoration(
-                color: NkColors.danger.withValues(alpha: .08),
-                shape: StadiumBorder(side: BorderSide(color: NkColors.danger.withValues(alpha: .5))),
-                shadows: NkShadow.glow(NkColors.danger, .14, 30),
-              ),
-            NkPillStyle.neutral => const ShapeDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [NkColors.glassTop, NkColors.glassBottom],
-                ),
-                shape: StadiumBorder(side: BorderSide(color: NkColors.border)),
-              ),
+            NkPillStyle.primary => (NkColors.accent, NkColors.accent),
+            NkPillStyle.danger => (NkColors.danger.withValues(alpha: .1), NkColors.danger.withValues(alpha: .5)),
+            NkPillStyle.neutral => (NkColors.surface2, NkColors.border),
           };
+    final radius = BorderRadius.circular(NkRadius.md);
     return AnimatedContainer(
       duration: NkMotion.normal,
       curve: NkMotion.curve,
       height: height,
-      decoration: decoration,
+      decoration: BoxDecoration(color: fill, borderRadius: radius, border: Border.all(color: line)),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          customBorder: const StadiumBorder(),
+          borderRadius: radius,
           onTap: busy ? null : onPressed,
           child: Center(
             child: AnimatedSwitcher(
@@ -199,7 +183,7 @@ class NkPillButton extends StatelessWidget {
   }
 }
 
-/// Gradient pill used instead of a Material FAB.
+/// Labelled accent button used instead of a Material FAB.
 class NkFab extends StatelessWidget {
   const NkFab({super.key, required this.icon, required this.label, required this.onPressed});
   final IconData icon;
@@ -208,109 +192,53 @@ class NkFab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        gradient: NkColors.accentGradient,
-        shape: const StadiumBorder(),
-        shadows: NkShadow.glow(NkColors.accent, .4, 24),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, color: NkColors.onAccent, size: 22),
-              const SizedBox(width: 8),
-              Text(label, style: NkText.button.copyWith(color: NkColors.onAccent)),
-            ]),
-          ),
-        ),
-      ),
+    return FloatingActionButton.extended(
+      onPressed: onPressed,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(NkRadius.xl)),
+      icon: Icon(icon, size: 22),
+      label: Text(label, style: NkText.button.copyWith(color: NkColors.onAccent)),
     );
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Surfaces: ambient page background, glass card, flag tile
+// Surfaces: page scaffold, card
 // ─────────────────────────────────────────────────────────────────────────────
 
-/// Scaffold with the Aura ambient background. The glow follows the connection
-/// state (green connected, red error, yellow otherwise).
-class NkScaffold extends ConsumerWidget {
+/// Page scaffold with the flat app background.
+class NkScaffold extends StatelessWidget {
   const NkScaffold({
     super.key,
     this.appBar,
     required this.body,
+    this.drawer,
     this.floatingActionButton,
     this.floatingActionButtonLocation,
     this.bottomNavigationBar,
-    this.extendBody = false,
     this.backgroundColor,
   });
 
   final PreferredSizeWidget? appBar;
   final Widget body;
+  final Widget? drawer;
   final Widget? floatingActionButton;
   final FloatingActionButtonLocation? floatingActionButtonLocation;
   final Widget? bottomNavigationBar;
-  final bool extendBody;
   final Color? backgroundColor;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(connectionProvider.select((s) => s.status));
-    final glow = switch (status) {
-      ConnectionStatus.connected => NkColors.success,
-      ConnectionStatus.error => NkColors.danger,
-      _ => NkColors.accent,
-    };
-    return Stack(
-      children: [
-        Positioned.fill(child: NkAmbient(glow: glow, strong: status == ConnectionStatus.connected)),
-        Scaffold(
-          backgroundColor: backgroundColor ?? Colors.transparent,
-          appBar: appBar,
-          body: body,
-          extendBody: extendBody,
-          floatingActionButton: floatingActionButton,
-          floatingActionButtonLocation: floatingActionButtonLocation,
-          bottomNavigationBar: bottomNavigationBar,
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: backgroundColor,
+        appBar: appBar,
+        body: body,
+        drawer: drawer,
+        floatingActionButton: floatingActionButton,
+        floatingActionButtonLocation: floatingActionButtonLocation,
+        bottomNavigationBar: bottomNavigationBar,
+      );
 }
 
-class NkAmbient extends StatelessWidget {
-  const NkAmbient({super.key, this.glow = NkColors.accent, this.strong = false});
-  final Color glow;
-  final bool strong;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget blob(Alignment center, double radius, Color c) => Positioned.fill(
-          child: AnimatedContainer(
-            duration: NkMotion.slow,
-            decoration: BoxDecoration(
-              gradient: RadialGradient(center: center, radius: radius, colors: [c, c.withValues(alpha: 0)]),
-            ),
-          ),
-        );
-    return ColoredBox(
-      color: NkColors.bg,
-      child: Stack(children: [
-        blob(const Alignment(0, -.62), 1.0, glow.withValues(alpha: strong ? .20 : .11)),
-        blob(const Alignment(1.1, -1.1), .9, NkColors.accent.withValues(alpha: .10)),
-        blob(const Alignment(-1.2, 1.15), 1.1, NkColors.info.withValues(alpha: .07)),
-      ]),
-    );
-  }
-}
-
-/// Frosted glass card: soft vertical gradient, hairline border, deep shadow.
+/// Flat card: solid fill and a hairline border.
 class NkGlass extends StatelessWidget {
   const NkGlass({
     super.key,
@@ -320,11 +248,9 @@ class NkGlass extends StatelessWidget {
     this.radius = NkRadius.lg,
     this.tint,
     this.borderColor,
-    this.glow,
     this.onTap,
     this.onLongPress,
     this.clipBehavior = Clip.antiAlias,
-    this.shadow = true,
   });
 
   final Widget child;
@@ -333,11 +259,9 @@ class NkGlass extends StatelessWidget {
   final double radius;
   final Color? tint;
   final Color? borderColor;
-  final Color? glow;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Clip clipBehavior;
-  final bool shadow;
 
   @override
   Widget build(BuildContext context) {
@@ -352,127 +276,14 @@ class NkGlass extends StatelessWidget {
       margin: margin,
       decoration: BoxDecoration(
         borderRadius: br,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: tint == null
-              ? const [NkColors.glassTop, NkColors.glassBottom]
-              : [tint!.withValues(alpha: .13), tint!.withValues(alpha: .03)],
-        ),
+        color: tint == null ? NkColors.surface2 : Color.alphaBlend(tint!.withValues(alpha: .07), NkColors.surface2),
         border: Border.all(color: borderColor ?? NkColors.border, width: borderColor == null ? 1 : 1.3),
-        boxShadow: [
-          if (shadow) ...NkShadow.card,
-          if (glow != null) BoxShadow(color: glow!.withValues(alpha: .16), blurRadius: 26, spreadRadius: 1),
-        ],
       ),
       child: ClipRRect(
         borderRadius: br,
         clipBehavior: clipBehavior,
         child: Material(type: MaterialType.transparency, child: content),
       ),
-    );
-  }
-}
-
-/// Rounded gradient tile with a country code (or protocol short name).
-class NkFlag extends StatelessWidget {
-  const NkFlag(this.code, {super.key, this.size = 42, this.fallback});
-  final String code;
-  final double size;
-  final Color? fallback;
-
-  static const _countries = <String, List<Color>>{
-    'TR': [Color(0xFFEF4444), Color(0xFFB91C1C)],
-    'DE': [Color(0xFF475569), Color(0xFF0F172A)],
-    'NL': [Color(0xFFF97316), Color(0xFF1D4ED8)],
-    'FI': [Color(0xFF60A5FA), Color(0xFF1E3A8A)],
-    'SE': [Color(0xFF3B82F6), Color(0xFFCA8A04)],
-    'NO': [Color(0xFFEF4444), Color(0xFF1E3A8A)],
-    'US': [Color(0xFF3B82F6), Color(0xFFB91C1C)],
-    'GB': [Color(0xFF1E3A8A), Color(0xFFDC2626)],
-    'UK': [Color(0xFF1E3A8A), Color(0xFFDC2626)],
-    'FR': [Color(0xFF2563EB), Color(0xFFDC2626)],
-    'RU': [Color(0xFF2563EB), Color(0xFFDC2626)],
-    'IR': [Color(0xFF16A34A), Color(0xFFDC2626)],
-    'AE': [Color(0xFF16A34A), Color(0xFF111827)],
-    'SG': [Color(0xFFEF4444), Color(0xFF7F1D1D)],
-    'JP': [Color(0xFFF87171), Color(0xFF991B1B)],
-    'PL': [Color(0xFFF87171), Color(0xFF7F1D1D)],
-    'AT': [Color(0xFFEF4444), Color(0xFF7F1D1D)],
-    'CH': [Color(0xFFEF4444), Color(0xFF991B1B)],
-    'CA': [Color(0xFFEF4444), Color(0xFF991B1B)],
-    'IT': [Color(0xFF16A34A), Color(0xFFDC2626)],
-    'ES': [Color(0xFFDC2626), Color(0xFFCA8A04)],
-    'AZ': [Color(0xFF0EA5E9), Color(0xFF16A34A)],
-    'KZ': [Color(0xFF0EA5E9), Color(0xFF0369A1)],
-    'UA': [Color(0xFF2563EB), Color(0xFFCA8A04)],
-    'HK': [Color(0xFFEF4444), Color(0xFF991B1B)],
-    'IN': [Color(0xFFF97316), Color(0xFF16A34A)],
-  };
-
-  /// "TR · İstanbul" → TR; otherwise the protocol's short name.
-  static (String, Color?) forConfig(VpnConfig c) {
-    final m = RegExp(r'^\s*([A-Za-z]{2})(?=[\s·\-_|:]|$)').firstMatch(c.name);
-    final cc = m?.group(1)?.toUpperCase();
-    if (cc != null && _countries.containsKey(cc)) return (cc, null);
-    final short = c.info.short;
-    return (short.length > 4 ? short.substring(0, 3) : short, c.info.color);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = _countries[code] ??
-        [
-          (fallback ?? NkColors.text3),
-          Color.lerp(fallback ?? NkColors.text3, Colors.black, .55)!,
-        ];
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * .32),
-        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
-        boxShadow: [BoxShadow(color: colors.first.withValues(alpha: .32), blurRadius: 14, offset: const Offset(0, 6))],
-        border: Border.all(color: Colors.white.withValues(alpha: .12)),
-      ),
-      child: Text(
-        code,
-        style: TextStyle(
-          fontFamily: NkText.family,
-          fontWeight: FontWeight.w900,
-          fontSize: size * (code.length > 2 ? .26 : .31),
-          color: Colors.white,
-          letterSpacing: .3,
-        ),
-      ),
-    );
-  }
-}
-
-/// Signal bars derived from latency.
-class NkSignal extends StatelessWidget {
-  const NkSignal({super.key, required this.ms});
-  final int? ms;
-  @override
-  Widget build(BuildContext context) {
-    final level = ms == null || ms! < 0 ? 0 : (ms! < 120 ? 4 : ms! < 300 ? 3 : ms! < 800 ? 2 : 1);
-    final c = NkColors.latency(ms);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (var i = 0; i < 4; i++)
-          Container(
-            width: 4,
-            height: 6.0 + i * 4,
-            margin: const EdgeInsets.only(left: 3),
-            decoration: BoxDecoration(
-              color: i < level ? c : NkColors.surface3,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-      ],
     );
   }
 }
@@ -507,7 +318,7 @@ class NkSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.sm, NkSpace.xs, NkSpace.sm),
               child: Row(children: [
-                Expanded(child: Text(title!.toUpperCase(), style: NkText.overline)),
+                Expanded(child: Text(Fmt.upper(title!), style: NkText.overline)),
                 if (trailing != null) trailing!,
               ]),
             ),
@@ -537,12 +348,7 @@ class NkIconBox extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * .32),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [color.withValues(alpha: .24), color.withValues(alpha: .08)],
-        ),
-        border: Border.all(color: color.withValues(alpha: .18)),
+        color: color.withValues(alpha: .13),
       ),
       child: Icon(icon, size: size * .52, color: color),
     );
@@ -801,12 +607,8 @@ class NkSegmented<T> extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [NkColors.glassTop, NkColors.glassBottom],
-        ),
-        borderRadius: BorderRadius.circular(NkRadius.pill),
+        color: NkColors.bg,
+        borderRadius: BorderRadius.circular(NkRadius.md),
         border: Border.all(color: NkColors.border),
       ),
       child: Row(
@@ -820,9 +622,8 @@ class NkSegmented<T> extends StatelessWidget {
                 duration: NkMotion.fast,
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
-                  gradient: sel ? NkColors.accentGradient : null,
-                  borderRadius: BorderRadius.circular(NkRadius.pill),
-                  boxShadow: sel ? NkShadow.glow(NkColors.accent, .28, 14) : null,
+                  color: sel ? NkColors.accent : null,
+                  borderRadius: BorderRadius.circular(NkRadius.sm),
                 ),
                 child: Text(
                   e.value,
@@ -849,7 +650,7 @@ class NkFormLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(NkSpace.xs, NkSpace.lg, NkSpace.xs, NkSpace.sm),
-        child: Text(text.toUpperCase(), style: NkText.overline),
+        child: Text(Fmt.upper(text), style: NkText.overline),
       );
 }
 

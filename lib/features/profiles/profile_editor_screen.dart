@@ -6,15 +6,22 @@ import 'package:uuid/uuid.dart';
 import '../../core/models/protocols.dart';
 import '../../core/models/vpn_config.dart';
 import '../../core/providers/config_list_provider.dart';
+import '../../core/parsers/custom_json.dart';
 import '../../core/providers/connection_provider.dart';
+import '../../core/providers/group_provider.dart';
+import '../../core/providers/subscription_provider.dart';
 import '../../core/services/locked_profiles.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/format.dart';
 import '../../shared/ui/components.dart';
 
 class ProfileEditorScreen extends ConsumerStatefulWidget {
-  const ProfileEditorScreen({super.key, this.configId, this.protocol = 'vless'});
+  const ProfileEditorScreen({super.key, this.configId, this.protocol = 'vless', this.group});
   final String? configId;
   final String protocol;
+
+  /// Group of a new profile; the default group when null or unknown.
+  final String? group;
 
   @override
   ConsumerState<ProfileEditorScreen> createState() => _ProfileEditorScreenState();
@@ -42,6 +49,12 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
   Set<String> _balanceWith = {};
   String _balanceStrategy = 'leastPing';
   bool _strictResponse = false;
+  late String _group;
+  String _tlsVersion = '3';
+  String _naiveProto = 'https';
+  String _ssMethod = '';
+  String _mieruTransport = 'TCP';
+  String _multiplexing = 'MULTIPLEXING_LOW';
 
   static const _payloadTemplates = {
     'payload': 'CONNECT [host_port] [protocol][crlf]Host: bug.example.com[crlf]'
@@ -96,13 +109,17 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     c('pubKey', v('pubKey'));
     c('dnsResolver', v('dnsResolver', '8.8.8.8:53'));
     c('authStr', v('authStr'));
-    c('upMbps', v('upMbps', _protocol == 'udp-custom' ? '50' : ''));
-    c('downMbps', v('downMbps', _protocol == 'udp-custom' ? '100' : ''));
+    final hy1 = _protocol == 'udp-custom' || _protocol == 'hysteria';
+    c('upMbps', v('upMbps', hy1 ? '50' : ''));
+    c('downMbps', v('downMbps', hy1 ? '100' : ''));
     c('obfs', v('obfs'));
     c('obfsPassword', v('obfsPassword'));
     c('ports', v('ports'));
+    c('tlsPassword', v('tlsPassword'));
+    c('ssPassword', v('ssPassword'));
+    c('json', v('json'));
 
-    _network = o?.network ?? (info.id == 'vless' ? 'tcp' : 'ws');
+    _network = o?.network ?? (const {'vless', 'trojan-go'}.contains(info.id) ? 'tcp' : 'ws');
     if (!kTransports.containsKey(_network)) _network = 'tcp';
     _security = o?.security ?? (info.id == 'trojan' || info.id == 'vless' ? 'tls' : 'none');
     _headerType = v('headerType', 'none');
@@ -123,6 +140,14 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     _balanceWith = o == null ? {} : balanceMembers(o, ref.read(configListProvider)).map((x) => x.id).toSet();
     _balanceStrategy = kBalanceStrategies.containsKey(v('balanceStrategy')) ? v('balanceStrategy') : 'leastPing';
     _strictResponse = s['strictResponse'] == true;
+    _tlsVersion = v('tlsVersion', '3');
+    _naiveProto = v('naiveProto', 'https');
+    _ssMethod = v('ssMethod');
+    _mieruTransport = v('mieruTransport', 'TCP');
+    _multiplexing = v('multiplexing', 'MULTIPLEXING_LOW');
+    final wanted = o?.group ?? widget.group ?? kLocalGroup;
+    final known = o != null || ref.read(groupProvider).any((g) => g.id == wanted);
+    _group = known ? wanted : kLocalGroup;
   }
 
   @override
@@ -193,6 +218,7 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           'udpgw': t('udpgw'),
         });
       case 'udp-custom':
+      case 'hysteria':
         base.addAll({
           'authStr': t('authStr'),
           'upMbps': int.tryParse(t('upMbps')) ?? 50,
@@ -221,6 +247,46 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           'congestion': _congestion,
           'allowInsecure': _insecure,
         });
+      case 'anytls':
+        base.addAll({
+          'password': t('password'),
+          'sni': t('sni'),
+          'alpn': t('alpn'),
+          'fp': _fp,
+          'allowInsecure': _insecure,
+        });
+      case 'shadowtls':
+        base.addAll({
+          'method': _method,
+          'password': t('password'),
+          'sni': t('sni'),
+          'tlsPassword': t('tlsPassword'),
+          'tlsVersion': _tlsVersion,
+        });
+      case 'naive':
+        base.addAll({'user': t('user'), 'password': t('password'), 'naiveProto': _naiveProto});
+      case 'trojan-go':
+        base.addAll({
+          'password': t('password'),
+          'sni': t('sni'),
+          'fp': _fp,
+          'allowInsecure': _insecure,
+          'network': _network,
+          'path': t('path'),
+          'reqHost': t('reqHost'),
+          'ssMethod': _ssMethod,
+          'ssPassword': _ssMethod.isEmpty ? '' : t('ssPassword'),
+        });
+      case 'mieru':
+        base.addAll({
+          'user': t('user'),
+          'password': t('password'),
+          'ports': t('ports'),
+          'mieruTransport': _mieruTransport,
+          'multiplexing': _multiplexing,
+        });
+      case 'custom':
+        base['json'] = t('json');
     }
     if (info.engine == 'xray' || _protocol == 'ssh') base['chainVia'] = _chainVia;
     if (info.engine == 'xray') {
@@ -254,20 +320,31 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
 
   void _save() {
     if (!_form.currentState!.validate()) return;
-    final port = int.parse(t('port'));
+    final custom = _protocol == 'custom';
+    final (host, port) = custom ? CustomJson.endpoint(t('json')) : (t('host'), int.parse(t('port')));
+    final fallback = host.isEmpty ? ProtocolInfo.of(_protocol).label : '$host:$port';
     final cfg = VpnConfig(
       id: _orig?.id ?? const Uuid().v4(),
-      name: t('name').isEmpty ? '${t('host')}:$port' : t('name'),
-      host: t('host'),
+      name: t('name').isEmpty ? fallback : t('name'),
+      host: host,
       port: port,
       protocol: _protocol,
       settings: _buildSettings(),
-      group: _orig?.group ?? kLocalGroup,
+      group: _group,
+      isFavorite: _orig?.isFavorite ?? false,
       createdAt: _orig?.createdAt ?? DateTime.now(),
     );
     ref.read(configListProvider.notifier).upsert(cfg);
     if (_orig == null) ref.read(selectedIdProvider.notifier).select(cfg.id);
     nkToast(context, _orig == null ? 'Profil eklendi' : 'Profil kaydedildi');
+    context.pop();
+  }
+
+  Future<void> _delete(VpnConfig o) async {
+    final ok = await nkConfirm(context,
+        title: 'Profil silinsin mi?', message: o.name, confirm: 'Sil', destructive: true);
+    if (!ok || !mounted) return;
+    ref.read(configListProvider.notifier).removeMany({o.id});
     context.pop();
   }
 
@@ -288,20 +365,33 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     }
     return NkScaffold(
       appBar: AppBar(
-        title: Text(_orig == null ? 'Yeni ${info.label}' : 'Profili düzenle'),
+        title: Text(_orig == null ? 'Yeni profil' : 'Profili düzenle'),
         actions: [
-          TextButton(onPressed: _save, child: const Text('Kaydet')),
-          const SizedBox(width: NkSpace.sm),
+          Center(child: NkBadge(info.label, color: NkColors.accent)),
+          if (_orig case final o?)
+            IconButton(
+              tooltip: 'Sil',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () => _delete(o),
+            ),
+          IconButton(tooltip: 'Kaydet', icon: const Icon(Icons.check_rounded), onPressed: _save),
+          const SizedBox(width: NkSpace.xs),
         ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, NkSpace.md),
+          child: NkPillButton(label: _orig == null ? 'Profili ekle' : 'Değişiklikleri kaydet', onPressed: _save),
+        ),
       ),
       body: Form(
         key: _form,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(NkSpace.lg, 0, NkSpace.lg, 120),
+          padding: const EdgeInsets.fromLTRB(NkSpace.lg, NkSpace.sm, NkSpace.lg, NkSpace.lg),
           children: [
             if (!info.ready)
               Container(
-                margin: const EdgeInsets.only(top: NkSpace.sm),
+                margin: const EdgeInsets.only(bottom: NkSpace.md),
                 padding: const EdgeInsets.all(NkSpace.md),
                 decoration: BoxDecoration(
                   color: NkColors.warning.withValues(alpha: .1),
@@ -313,9 +403,12 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                   style: NkText.caption.copyWith(color: NkColors.warning),
                 ),
               ),
-            const NkFormLabel('Genel'),
-            NkField(label: 'Profil adı', controller: c('name'), hint: 'ör. TR · İstanbul'),
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            _section('Genel', [
+              NkField(label: 'Profil adı', controller: c('name'), hint: 'ör. TR · İstanbul'),
+              _groupField(),
+            ]),
+            _section('Bağlantı', [
+              if (_protocol != 'custom') Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
                 flex: 3,
                 child: NkField(
@@ -339,24 +432,64 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
                 ),
               ),
             ]),
-            ..._credentials(),
-            if (info.hasTransport) ..._transport(),
-            if (info.hasTransport) ..._securityFields(),
-            if (info.engine == 'xray' || _protocol == 'ssh') ..._chainField(),
-            if (info.engine == 'xray') ..._balanceField(),
-            const SizedBox(height: NkSpace.xl),
-            NkPillButton(label: 'KAYDET', icon: Icons.check_rounded, onPressed: _save),
+              ..._credentials(),
+            ]),
+            if (info.hasTransport) _section('Aktarım ve güvenlik', [..._transport(), ..._securityFields()]),
+            _section('Ek ayarlar', [
+              if (info.engine == 'xray' || _protocol == 'ssh') ..._chainField(),
+              if (info.engine == 'xray') ..._balanceField(),
+            ]),
           ],
         ),
       ),
     );
   }
 
+  Widget _section(String title, List<Widget> children) => children.isEmpty
+      ? const SizedBox.shrink()
+      : NkGlass(
+          margin: const EdgeInsets.only(bottom: NkSpace.md),
+          padding: const EdgeInsets.fromLTRB(NkSpace.md, NkSpace.md, NkSpace.md, NkSpace.xs),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(Fmt.upper(title), style: NkText.overline.copyWith(color: NkColors.accent)),
+            const SizedBox(height: NkSpace.sm),
+            ...children,
+          ]),
+        );
+
+  /// Subscription profiles stay with their subscription, which rewrites them on update.
+  Widget _groupField() {
+    final sub = ref.read(subscriptionProvider).where((s) => s.id == _group).firstOrNull;
+    if (sub != null) return NkValueTile(title: 'Grup', value: sub.name, subtitle: 'Abonelikten gelir');
+    final names = {kLocalGroup: 'Varsayılan', for (final g in ref.read(groupProvider)) g.id: g.name};
+    return NkSelect(
+      label: 'Grup',
+      value: _group,
+      options: names.keys.toList(),
+      labels: names,
+      onChanged: (v) => setState(() => _group = v),
+    );
+  }
+
+  Widget _insecureTile() => NkSwitchTile(
+        title: 'Güvensiz sertifikaya izin ver',
+        subtitle: 'Yalnızca kendi imzalı sertifikalarda açın',
+        value: _insecure,
+        onChanged: (v) => setState(() => _insecure = v),
+      );
+
+  Widget _fingerprintField() => NkSelect(
+        label: 'Parmak izi (uTLS)',
+        value: _fp,
+        options: kFingerprints,
+        labels: const {'': 'Yok'},
+        onChanged: (v) => setState(() => _fp = v),
+      );
+
   List<Widget> _credentials() {
     switch (_protocol) {
       case 'vmess':
         return [
-          const NkFormLabel('Kimlik'),
           NkField(label: 'UUID', controller: c('uuid'), mono: true, validator: _required, suffix: _genUuid()),
           Row(children: [
             Expanded(child: NkField(label: 'AlterId', controller: c('aid'), keyboard: TextInputType.number)),
@@ -366,7 +499,6 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         ];
       case 'vless':
         return [
-          const NkFormLabel('Kimlik'),
           NkField(label: 'UUID', controller: c('uuid'), mono: true, validator: _required, suffix: _genUuid()),
           NkSelect(
             label: 'Flow',
@@ -378,25 +510,21 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         ];
       case 'trojan':
         return [
-          const NkFormLabel('Kimlik'),
           NkField(label: 'Parola', controller: c('password'), validator: _required),
         ];
       case 'shadowsocks':
         return [
-          const NkFormLabel('Kimlik'),
           NkSelect(label: 'Yöntem', value: _method, options: kSsMethods, onChanged: (v) => setState(() => _method = v)),
           NkField(label: 'Parola', controller: c('password'), validator: _required),
         ];
       case 'socks':
       case 'http':
         return [
-          const NkFormLabel('Kimlik doğrulama (isteğe bağlı)'),
-          NkField(label: 'Kullanıcı adı', controller: c('user')),
-          NkField(label: 'Parola', controller: c('password')),
+          NkField(label: 'Kullanıcı adı (isteğe bağlı)', controller: c('user')),
+          NkField(label: 'Parola (isteğe bağlı)', controller: c('password')),
         ];
       case 'wireguard':
         return [
-          const NkFormLabel('WireGuard'),
           NkField(label: 'Özel anahtar (PrivateKey)', controller: c('secretKey'), mono: true, validator: _required),
           NkField(label: 'Sunucu açık anahtarı (PublicKey)', controller: c('publicKey'), mono: true, validator: _required),
           NkField(label: 'Ön paylaşımlı anahtar (isteğe bağlı)', controller: c('preSharedKey'), mono: true),
@@ -456,23 +584,19 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           if (usesSsl) ...[
             const NkFormLabel('SSL / TLS'),
             NkField(label: 'SNI', controller: c('sni'), hint: 'bug.example.com', keyboard: TextInputType.url),
-            NkGlass(
-              child: Column(children: [
-                NkSwitchTile(
-                  title: 'Sertifikayı doğrulama',
-                  subtitle: 'Çoğu SSH-SSL sunucusu kendinden imzalıdır; açık bırakın',
-                  value: _insecure,
-                  onChanged: (v) => setState(() => _insecure = v),
-                ),
-                if (_sshMode == 'ssl-payload')
-                  NkSwitchTile(
-                    title: 'Payload’ı TLS’ten önce gönder',
-                    subtitle: 'Proxy üzerinden CONNECT sonrası TLS',
-                    value: _sslAfter,
-                    onChanged: (v) => setState(() => _sslAfter = v),
-                  ),
-              ]),
+            NkSwitchTile(
+              title: 'Sertifikayı doğrulama',
+              subtitle: 'Çoğu SSH-SSL sunucusu kendinden imzalıdır; açık bırakın',
+              value: _insecure,
+              onChanged: (v) => setState(() => _insecure = v),
             ),
+            if (_sshMode == 'ssl-payload')
+              NkSwitchTile(
+                title: 'Payload’ı TLS’ten önce gönder',
+                subtitle: 'Proxy üzerinden CONNECT sonrası TLS',
+                value: _sslAfter,
+                onChanged: (v) => setState(() => _sslAfter = v),
+              ),
             const SizedBox(height: NkSpace.md),
           ],
           if (usesPayload) ...[
@@ -485,13 +609,11 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
               hint: 'HTTP/1.1 400 Bad Request => HTTP/1.1 200 OK',
               helper: 'Her satıra bir kural: aranan => yeni. Sunucu yanıtı denetlenmeden önce değiştirilir.',
             ),
-            NkGlass(
-              child: NkSwitchTile(
-                title: 'Yanıtı denetle',
-                subtitle: 'Yanıt 101 veya 2xx değilse bağlantıyı kurma',
-                value: _strictResponse,
-                onChanged: (v) => setState(() => _strictResponse = v),
-              ),
+            NkSwitchTile(
+              title: 'Yanıtı denetle',
+              subtitle: 'Yanıt 101 veya 2xx değilse bağlantıyı kurma',
+              value: _strictResponse,
+              onChanged: (v) => setState(() => _strictResponse = v),
             ),
             const SizedBox(height: NkSpace.md),
           ],
@@ -526,9 +648,12 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           NkField(label: 'UDPGW adresi', controller: c('udpgw'), mono: true),
         ];
       case 'udp-custom':
+      case 'hysteria':
         return [
-          const NkFormLabel('Kimlik'),
-          NkField(label: 'Kullanıcı:parola (auth)', controller: c('authStr'), hint: 'kullanici:parola', validator: _required),
+          if (_protocol == 'hysteria')
+            NkField(label: 'Parola (auth, isteğe bağlı)', controller: c('authStr'))
+          else
+            NkField(label: 'Kullanıcı:parola (auth)', controller: c('authStr'), hint: 'kullanici:parola', validator: _required),
           Row(children: [
             Expanded(child: NkField(label: 'Yükleme Mbps', controller: c('upMbps'), keyboard: TextInputType.number)),
             const SizedBox(width: NkSpace.md),
@@ -536,17 +661,14 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
           ]),
           NkField(label: 'Obfs (isteğe bağlı)', controller: c('obfs')),
           NkField(label: 'SNI (isteğe bağlı)', controller: c('sni'), keyboard: TextInputType.url),
-          NkGlass(
-            child: NkSwitchTile(
-              title: 'Sertifikayı doğrulama',
-              value: _insecure,
-              onChanged: (v) => setState(() => _insecure = v),
-            ),
+          NkSwitchTile(
+            title: 'Sertifikayı doğrulama',
+            value: _insecure,
+            onChanged: (v) => setState(() => _insecure = v),
           ),
         ];
       case 'hysteria2':
         return [
-          const NkFormLabel('Kimlik'),
           NkField(label: 'Parola', controller: c('password'), validator: _required),
           NkField(label: 'SNI', controller: c('sni'), keyboard: TextInputType.url),
           NkField(label: 'Salamander obfs parolası (isteğe bağlı)', controller: c('obfsPassword')),
@@ -556,17 +678,10 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             const SizedBox(width: NkSpace.md),
             Expanded(child: NkField(label: 'İndirme Mbps', controller: c('downMbps'), keyboard: TextInputType.number)),
           ]),
-          NkGlass(
-            child: NkSwitchTile(
-              title: 'Güvensiz sertifikaya izin ver',
-              value: _insecure,
-              onChanged: (v) => setState(() => _insecure = v),
-            ),
-          ),
+          _insecureTile(),
         ];
       case 'tuic':
         return [
-          const NkFormLabel('Kimlik'),
           NkField(label: 'UUID', controller: c('uuid'), mono: true, validator: _required, suffix: _genUuid()),
           NkField(label: 'Parola', controller: c('password'), validator: _required),
           NkField(label: 'SNI', controller: c('sni'), keyboard: TextInputType.url),
@@ -577,12 +692,124 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
             options: const ['bbr', 'cubic', 'new_reno'],
             onChanged: (v) => setState(() => _congestion = v),
           ),
-          NkGlass(
-            child: NkSwitchTile(
-              title: 'Güvensiz sertifikaya izin ver',
-              value: _insecure,
-              onChanged: (v) => setState(() => _insecure = v),
-            ),
+          _insecureTile(),
+        ];
+      case 'anytls':
+        return [
+          NkField(label: 'Parola', controller: c('password'), validator: _required),
+          NkField(label: 'SNI', controller: c('sni'), keyboard: TextInputType.url),
+          NkField(label: 'ALPN (isteğe bağlı)', controller: c('alpn'), hint: 'h2,http/1.1'),
+          _fingerprintField(),
+          _insecureTile(),
+        ];
+      case 'shadowtls':
+        return [
+          NkSelect(label: 'Shadowsocks yöntemi', value: _method, options: kSsMethods, onChanged: (v) => setState(() => _method = v)),
+          NkField(label: 'Shadowsocks parolası', controller: c('password'), validator: _required),
+          const NkFormLabel('ShadowTLS'),
+          NkSelect(
+            label: 'Sürüm',
+            value: _tlsVersion,
+            options: const ['1', '2', '3'],
+            onChanged: (v) => setState(() => _tlsVersion = v),
+          ),
+          NkField(
+            label: 'El sıkışma sunucusu (SNI)',
+            controller: c('sni'),
+            hint: 'www.example.com',
+            keyboard: TextInputType.url,
+            validator: _required,
+          ),
+          if (_tlsVersion != '1')
+            NkField(label: 'ShadowTLS parolası', controller: c('tlsPassword'), validator: _required),
+        ];
+      case 'naive':
+        return [
+          NkField(label: 'Kullanıcı adı', controller: c('user')),
+          NkField(label: 'Parola', controller: c('password')),
+          NkSelect(
+            label: 'Taşıma',
+            value: _naiveProto,
+            options: const ['https', 'quic'],
+            labels: const {'https': 'HTTPS (HTTP/2)', 'quic': 'QUIC (HTTP/3)'},
+            onChanged: (v) => setState(() => _naiveProto = v),
+          ),
+          Text(
+            'Sunucu adresi, geçerli sertifikası olan bir alan adı olmalı. '
+            'NaiveProxy UDP taşımaz; oyun ve sesli arama çalışmayabilir.',
+            style: NkText.caption.copyWith(color: NkColors.text3),
+          ),
+          const SizedBox(height: NkSpace.sm),
+        ];
+      case 'trojan-go':
+        return [
+          NkField(label: 'Parola', controller: c('password'), validator: _required),
+          NkField(label: 'SNI', controller: c('sni'), keyboard: TextInputType.url),
+          _fingerprintField(),
+          _insecureTile(),
+          const NkFormLabel('Aktarım'),
+          NkSelect(
+            label: 'Ağ türü',
+            value: _network,
+            options: const ['tcp', 'ws'],
+            labels: const {'tcp': 'Doğrudan (TLS)', 'ws': 'WebSocket'},
+            onChanged: (v) => setState(() => _network = v),
+          ),
+          if (_network == 'ws') ...[
+            NkField(label: 'Yol (path)', controller: c('path'), hint: '/', mono: true),
+            NkField(label: 'Host başlığı', controller: c('reqHost'), hint: 'cdn.example.com', keyboard: TextInputType.url),
+          ],
+          NkSelect(
+            label: 'Shadowsocks katmanı',
+            value: _ssMethod,
+            options: kTrojanGoSsMethods,
+            onChanged: (v) => setState(() => _ssMethod = v),
+          ),
+          if (_ssMethod.isNotEmpty)
+            NkField(label: 'Shadowsocks parolası', controller: c('ssPassword'), validator: _required),
+        ];
+      case 'mieru':
+        return [
+          NkField(label: 'Kullanıcı adı', controller: c('user'), validator: _required),
+          NkField(label: 'Parola', controller: c('password'), validator: _required),
+          NkField(
+            label: 'Port aralığı (isteğe bağlı)',
+            controller: c('ports'),
+            hint: '2090-2099',
+            mono: true,
+            validator: (v) => (v ?? '').trim().isEmpty || RegExp(r'^\d{1,5}-\d{1,5}$').hasMatch(v!.trim())
+                ? null
+                : 'ör. 2090-2099',
+          ),
+          NkSelect(
+            label: 'Taşıma',
+            value: _mieruTransport,
+            options: const ['TCP', 'UDP'],
+            onChanged: (v) => setState(() => _mieruTransport = v),
+          ),
+          NkSelect(
+            label: 'Çoğullama',
+            value: _multiplexing,
+            options: const ['MULTIPLEXING_OFF', 'MULTIPLEXING_LOW', 'MULTIPLEXING_MIDDLE', 'MULTIPLEXING_HIGH'],
+            labels: const {
+              'MULTIPLEXING_OFF': 'Kapalı',
+              'MULTIPLEXING_LOW': 'Düşük',
+              'MULTIPLEXING_MIDDLE': 'Orta',
+              'MULTIPLEXING_HIGH': 'Yüksek',
+            },
+            onChanged: (v) => setState(() => _multiplexing = v),
+          ),
+        ];
+      case 'custom':
+        return [
+          NkField(
+            label: 'Yapılandırma',
+            controller: c('json'),
+            mono: true,
+            maxLines: 14,
+            hint: '{ "outbounds": [ … ] }',
+            helper: 'Xray veya sing-box yapılandırması ya da tek bir çıkış. Giriş (inbound) bölümünü uygulama kendisi ekler.',
+            validator: (v) => CustomJson.validate(v ?? ''),
           ),
         ];
     }
@@ -596,7 +823,6 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
         .toList();
     if (others.isEmpty) return const [];
     return [
-      const NkFormLabel('Zincir (ön proxy)'),
       NkSelect(
         label: _protocol == 'ssh' ? 'SSH’yi bu profil üzerinden bağla' : 'Önce bu profilden geç',
         value: others.any((x) => x.id == _chainVia) ? _chainVia : '',
@@ -661,7 +887,6 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
     final pathLike = {'ws', 'httpupgrade', 'h2', 'xhttp'}.contains(_network) ||
         (_network == 'tcp' && _headerType == 'http');
     return [
-      const NkFormLabel('Aktarım'),
       NkSelect(
         label: 'Ağ türü',
         value: _network,
@@ -728,23 +953,15 @@ class _ProfileEditorScreenState extends ConsumerState<ProfileEditorScreen> {
       const SizedBox(height: NkSpace.md),
       if (_security != 'none') ...[
         NkField(label: 'SNI (sunucu adı)', controller: c('sni'), hint: 'www.example.com', keyboard: TextInputType.url),
-        NkSelect(
-          label: 'Parmak izi (uTLS)',
-          value: _fp,
-          options: kFingerprints,
-          labels: const {'': 'Yok'},
-          onChanged: (v) => setState(() => _fp = v),
-        ),
+        _fingerprintField(),
       ],
       if (_security == 'tls') ...[
         NkField(label: 'ALPN', controller: c('alpn'), hint: 'h2,http/1.1'),
-        NkGlass(
-          child: NkSwitchTile(
-            title: 'Güvensiz sertifikaya izin ver',
-            subtitle: 'Yalnızca kendi imzalı sertifikalarda açın',
-            value: _insecure,
-            onChanged: (v) => setState(() => _insecure = v),
-          ),
+        NkSwitchTile(
+          title: 'Güvensiz sertifikaya izin ver',
+          subtitle: 'Yalnızca kendi imzalı sertifikalarda açın',
+          value: _insecure,
+          onChanged: (v) => setState(() => _insecure = v),
         ),
       ],
       if (_security == 'reality') ...[

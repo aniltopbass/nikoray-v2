@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'package:yaml/yaml.dart';
 
 import '../models/vpn_config.dart';
+import 'custom_json.dart';
 
 /// Structured subscription formats: Clash / Clash Meta (mihomo) YAML and
 /// sing-box JSON. Only proxies are imported; routing rules are ignored
@@ -20,6 +21,7 @@ abstract final class ConfigFormats {
       if (t.startsWith('{')) {
         final j = jsonDecode(t);
         if (j is Map && j['format'] == kProfileFileFormat) return _nikoray(j, group);
+        if (CustomJson.isXray(j)) return [CustomJson.toProfile(t, group: group)];
         if (j is Map && j['outbounds'] is List) return _singBox(j['outbounds'] as List, group);
       }
       if (RegExp(r'^proxies\s*:', multiLine: true).hasMatch(t)) {
@@ -61,6 +63,10 @@ abstract final class ConfigFormats {
         if (_s(m['protocol']).isEmpty) continue;
         final s = Map<String, dynamic>.from(m['settings'] as Map? ?? const {})
           ..removeWhere((k, _) => k.startsWith('_'));
+        if (m['protocol'] == 'custom') {
+          out.add(CustomJson.toProfile(_s(s['json']), group: group, name: _s(m['name'])));
+          continue;
+        }
         out.add(_make('${m['protocol'] ?? ''}', _s(m['name']), _s(m['host']), m['port'], s, group));
       } catch (_) {}
     }
@@ -141,10 +147,47 @@ abstract final class ConfigFormats {
         return _make('vless', name, host, port, {'uuid': _s(m['uuid']), 'flow': _s(m['flow']), ..._clashStream(m)}, g);
       case 'trojan':
         final st = _clashStream(m);
+        final ss = (m['ss-opts'] as Map?) ?? const {};
+        if (_b(ss['enabled'])) {
+          return _make('trojan-go', name, host, port, {
+            'password': _s(m['password']),
+            for (final k in const ['network', 'path', 'reqHost', 'sni', 'fp', 'allowInsecure']) k: st[k],
+            'ssMethod': _s(ss['method']).toLowerCase(),
+            'ssPassword': _s(ss['password']),
+          }, g);
+        }
         if (st['tls'] == 'none') st['tls'] = 'tls';
         return _make('trojan', name, host, port, {'password': _s(m['password']), ...st}, g);
       case 'ss':
-        return _make('shadowsocks', name, host, port, {'method': _s(m['cipher']), 'password': _s(m['password'])}, g);
+        final base = {'method': _s(m['cipher']), 'password': _s(m['password'])};
+        final po = (m['plugin-opts'] as Map?) ?? const {};
+        if (_s(m['plugin']) == 'shadow-tls') {
+          return _make('shadowtls', name, host, port, {
+            ...base,
+            'sni': _s(po['host']),
+            'tlsPassword': _s(po['password']),
+            'tlsVersion': _s(po['version']).isEmpty ? '2' : _s(po['version']),
+          }, g);
+        }
+        return _make('shadowsocks', name, host, port, base, g);
+      case 'anytls':
+        final alpn = m['alpn'];
+        return _make('anytls', name, host, port, {
+          'password': _s(m['password']),
+          'sni': _s(m['sni']),
+          'alpn': alpn is List ? alpn.join(',') : _s(alpn),
+          'fp': _s(m['client-fingerprint']),
+          'allowInsecure': _b(m['skip-cert-verify']),
+        }, g);
+      case 'mieru':
+        final range = _s(m['port-range']);
+        return _make('mieru', name, host, port ?? int.tryParse(range.split('-').first), {
+          'user': _s(m['username']),
+          'password': _s(m['password']),
+          'ports': range,
+          'mieruTransport': _s(m['transport']).isEmpty ? 'TCP' : _s(m['transport']).toUpperCase(),
+          'multiplexing': _s(m['multiplexing']).isEmpty ? 'MULTIPLEXING_LOW' : _s(m['multiplexing']),
+        }, g);
       case 'socks5':
         return _make('socks', name, host, port, {'user': _s(m['username']), 'password': _s(m['password'])}, g);
       case 'http':
@@ -164,7 +207,7 @@ abstract final class ConfigFormats {
           'ports': _s(m['ports']),
         }, g);
       case 'hysteria':
-        return _make('udp-custom', name, host, port, {
+        return _make('hysteria', name, host, port, {
           'authStr': _s(m['auth-str'] ?? m['auth_str']),
           'sni': _s(m['sni']),
           'allowInsecure': _b(m['skip-cert-verify']),
@@ -211,7 +254,7 @@ abstract final class ConfigFormats {
     for (final raw in outbounds) {
       if (raw is! Map) continue;
       try {
-        final c = _sbOne(Map<String, dynamic>.from(raw), group);
+        final c = _sbOne(Map<String, dynamic>.from(raw), group, outbounds);
         if (c != null) out.add(c);
       } catch (_) {}
     }
@@ -242,7 +285,7 @@ abstract final class ConfigFormats {
     };
   }
 
-  static VpnConfig? _sbOne(Map<String, dynamic> o, String g) {
+  static VpnConfig? _sbOne(Map<String, dynamic> o, String g, List all) {
     final name = _s(o['tag']);
     final host = _s(o['server']);
     final port = o['server_port'];
@@ -260,7 +303,33 @@ abstract final class ConfigFormats {
       case 'trojan':
         return _make('trojan', name, host, port, {'password': _s(o['password']), ..._sbStream(o)}, g);
       case 'shadowsocks':
-        return _make('shadowsocks', name, host, port, {'method': _s(o['method']), 'password': _s(o['password'])}, g);
+        final base = {'method': _s(o['method']), 'password': _s(o['password'])};
+        // Shadowsocks behind ShadowTLS: the server address lives in the detour outbound.
+        final front = all.whereType<Map>().where((x) => x['type'] == 'shadowtls' && x['tag'] == o['detour']).firstOrNull;
+        if (front != null) {
+          return _make('shadowtls', name, _s(front['server']), front['server_port'], {
+            ...base,
+            'sni': _s((front['tls'] as Map?)?['server_name']),
+            'tlsPassword': _s(front['password']),
+            'tlsVersion': _s(front['version'] ?? 1),
+          }, g);
+        }
+        return _make('shadowsocks', name, host, port, base, g);
+      case 'anytls':
+        final alpn = tls['alpn'];
+        return _make('anytls', name, host, port, {
+          'password': _s(o['password']),
+          'sni': _s(tls['server_name']),
+          'alpn': alpn is List ? alpn.join(',') : _s(alpn),
+          'fp': _s((tls['utls'] as Map?)?['fingerprint']),
+          'allowInsecure': _b(tls['insecure']),
+        }, g);
+      case 'naive':
+        return _make('naive', name, host, port, {
+          'user': _s(o['username']),
+          'password': _s(o['password']),
+          'naiveProto': _b(o['quic']) ? 'quic' : 'https',
+        }, g);
       case 'socks':
         return _make('socks', name, host, port, {'user': _s(o['username']), 'password': _s(o['password'])}, g);
       case 'http':
@@ -279,7 +348,7 @@ abstract final class ConfigFormats {
           'downMbps': (o['down_mbps'] as num?)?.toInt() ?? 0,
         }, g);
       case 'hysteria':
-        return _make('udp-custom', name, host, port, {
+        return _make('hysteria', name, host, port, {
           'authStr': _s(o['auth_str']),
           'sni': _s(tls['server_name']),
           'allowInsecure': _b(tls['insecure']),

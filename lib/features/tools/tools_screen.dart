@@ -17,7 +17,7 @@ class ToolsScreen extends ConsumerWidget {
     return NkScaffold(
       appBar: AppBar(title: const Text('Araçlar')),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: NkSpace.navClearance),
+        padding: const EdgeInsets.only(bottom: NkSpace.xxl),
         children: [
           NkSection(title: 'Ağ tanılama', children: [
             NkTile(

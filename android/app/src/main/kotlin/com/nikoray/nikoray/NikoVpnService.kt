@@ -98,7 +98,7 @@ class NikoVpnService : VpnService() {
 
     private fun startVpn() {
         try {
-            // 1. Protocols Xray cannot speak run in a helper engine (SSH / SlowDNS / Hysteria / TUIC)
+            // 1. Protocols Xray cannot speak run in a helper engine (see HelperEngines.kindFor)
             //    that exposes SOCKS5; Xray chains to it so routing, DNS and hotspot still apply.
             var xrayProtocol = protocol
             var xraySettings: Map<String, Any?> = settings
@@ -106,7 +106,7 @@ class NikoVpnService : VpnService() {
             // SSH through another profile (NetMod "tunneling over VPN"): Xray must be up first,
             // exposing the front profile on CHAIN_PORT for the SSH engine to dial through.
             var chainedHelper = false
-            if (HelperEngines.kindFor(protocol) != null) {
+            if (HelperEngines.kindFor(protocol, settings) != null) {
                 HelperEngines.onExit = { msg ->
                     Log.e("NikoVPN", "helper exited: $msg")
                     onError?.invoke(msg)
@@ -128,14 +128,15 @@ class NikoVpnService : VpnService() {
                 xrayOptions.optJSONObject("noise")?.put("enabled", false)
                 xrayOptions.remove("balance")
                 xrayOptions.optJSONObject("mux")?.put("enabled", false)
-                if (HelperEngines.isSshFamily(protocol)) {
-                    // DNS over TCP: works through SSH even without udpgw.
-                    val dns = xrayOptions.optJSONArray("remoteDns")
-                    if (dns != null) {
-                        for (i in 0 until dns.length()) {
-                            val d = dns.optString(i)
-                            if (Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(d)) dns.put(i, "tcp://$d")
-                        }
+            }
+            if (HelperEngines.needsTcpDns(protocol)) {
+                // DNS over TCP: works through SSH even without udpgw, and through HTTP and NaiveProxy.
+                xrayOptions = JSONObject(xrayOptions.toString())
+                val dns = xrayOptions.optJSONArray("remoteDns")
+                if (dns != null) {
+                    for (i in 0 until dns.length()) {
+                        val d = dns.optString(i)
+                        if (Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(d)) dns.put(i, "tcp://$d")
                     }
                 }
             }

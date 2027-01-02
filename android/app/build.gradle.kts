@@ -63,12 +63,15 @@ android {
     //   android/app/src/main/jniLibs/arm64-v8a/libv2ray.so
     //   android/app/src/main/jniLibs/armeabi-v7a/libtun2socks.so
     //   android/app/src/main/jniLibs/armeabi-v7a/libv2ray.so
-    // Helper engines (libnikotunnel.so, libsingbox.so) are executables: they must be
+    // Helper engines (libnikotunnel.so, libsingbox.so, libmihomo.so, libnaive.so) are executables: they must be
     // extracted to nativeLibraryDir so the VPN service can start them.
     packaging {
         jniLibs {
             useLegacyPackaging = true
         }
+    }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
     }
     sourceSets {
         getByName("main") {
@@ -79,6 +82,9 @@ android {
 
 dependencies {
     implementation(files("libs/libv2ray.aar"))
+    testImplementation("junit:junit:4.13.2")
+    // android.jar only has stubs of org.json
+    testImplementation("org.json:json:20240303")
 }
 
 flutter {

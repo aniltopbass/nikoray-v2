@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/models/protocols.dart';
 import '../../core/models/vpn_config.dart';
 import '../../core/parsers/config_formats.dart';
+import '../../core/parsers/darktunnel.dart';
 import '../../core/parsers/share_link.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/subscription_provider.dart';
@@ -27,7 +28,7 @@ import '../../shared/ui/components.dart';
 
 /// Imports links from free text. A single http(s) URL is offered as a
 /// subscription instead.
-Future<void> importFromText(BuildContext context, WidgetRef ref, String? text) async {
+Future<void> importFromText(BuildContext context, WidgetRef ref, String? text, {String group = kLocalGroup}) async {
   final t = (text ?? '').trim();
   if (t.isEmpty) {
     nkToast(context, 'Pano boş', error: true);
@@ -35,7 +36,7 @@ Future<void> importFromText(BuildContext context, WidgetRef ref, String? text) a
   }
   if (LockedProfiles.isLockedFile(t)) {
     try {
-      final list = await LockedProfiles.open(t);
+      final list = await LockedProfiles.open(t, group: group);
       final added = ref.read(configListProvider.notifier).addAll(list);
       if (context.mounted) nkToast(context, '$added kilitli profil eklendi');
     } on FormatException catch (e) {
@@ -52,7 +53,34 @@ Future<void> importFromText(BuildContext context, WidgetRef ref, String? text) a
     if (ok && context.mounted) await addSubscriptionFlow(context, ref, url: t);
     return;
   }
-  final res = ShareLink.parseMany(t);
+  if (DarkTunnel.isOnlyDarkTunnel(t)) {
+    final dt = DarkTunnel.parseMany(t, group: group);
+    if (dt.configs.isEmpty) {
+      if (dt.lockedCount > 0) {
+        nkToast(context, 'Kilitli DarkTunnel dosyaları (${dt.lockedCount}) çözülemez', error: true);
+      } else if (dt.unsupportedCount > 0) {
+        nkToast(context, 'Bu DarkTunnel protokolü henüz desteklenmiyor', error: true);
+      } else {
+        nkToast(context, 'Geçerli DarkTunnel profili bulunamadı', error: true);
+      }
+      return;
+    }
+    final added = ref.read(configListProvider.notifier).addAll(dt.configs);
+    if (ref.read(selectedIdProvider) == null && dt.configs.isNotEmpty) {
+      ref.read(selectedIdProvider.notifier).select(dt.configs.first.id);
+    }
+    if (!context.mounted) return;
+    final dup = dt.configs.length - added;
+    nkToast(context, [
+      '$added DarkTunnel profili eklendi',
+      if (dup > 0) '$dup zaten vardı',
+      if (dt.lockedCount > 0) '${dt.lockedCount} kilitli atlandı',
+      if (dt.unsupportedCount > 0) '${dt.unsupportedCount} desteklenmiyor',
+      if (dt.skipped > 0) '${dt.skipped} okunamadı',
+    ].join(' · '));
+    return;
+  }
+  final res = ShareLink.parseMany(t, group: group);
   if (res.configs.isEmpty) {
     nkToast(context, 'Geçerli profil bağlantısı bulunamadı', error: true);
     return;
@@ -106,82 +134,79 @@ Future<void> addSubscriptionFlow(BuildContext context, WidgetRef ref, {String? u
   }
 }
 
-Future<void> showAddSheet(BuildContext context, WidgetRef ref) {
-  return nkSheet(context, builder: (sheetCtx) {
-    Widget item(IconData icon, String title, String sub, Future<void> Function() action) => NkTile(
-          icon: icon,
-          iconColor: NkColors.accent,
-          title: title,
-          subtitle: sub,
-          onTap: () async {
-            Navigator.pop(sheetCtx);
-            await action();
-          },
-        );
-    return SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(NkSpace.xl, 0, NkSpace.xl, NkSpace.sm),
-          child: Text('Profil ekle', style: NkText.title),
-        ),
-        item(Icons.content_paste_rounded, 'Panodan içe aktar', 'vless, vmess, trojan, ss, ssh, hysteria2, tuic, wireguard…',
-            () async {
-          final data = await Clipboard.getData(Clipboard.kTextPlain);
-          if (context.mounted) await importFromText(context, ref, data?.text);
-        }),
-        item(Icons.qr_code_scanner_rounded, 'QR kod tara', 'Kamera veya galeriden', () async {
-          final v = await context.push<String>('/scan');
-          if (v != null && context.mounted) await importFromText(context, ref, v);
-        }),
-        item(Icons.cloud_download_outlined, 'Abonelik ekle', '3x-ui, Marzban ve benzeri panellerin abonelik adresi',
-            () => addSubscriptionFlow(context, ref)),
-        item(Icons.file_open_outlined, 'Dosyadan içe aktar', '.json profil, .txt bağlantı listesi, .nkr kilitli dosya, Clash / sing-box', () async {
-          final text = await Backup.pickText();
-          if (text != null && context.mounted) await importFromText(context, ref, text);
-        }),
-        item(Icons.edit_note_rounded, 'Elle oluştur', 'Protokolü seçip bilgileri girin', () => showProtocolPicker(context)),
-        const SizedBox(height: NkSpace.md),
-      ]),
-    );
-  });
-}
-
-Future<void> showProtocolPicker(BuildContext context) {
+/// "Profil ekle": import shortcuts on top, every protocol below. New profiles go to [group].
+Future<void> showAddSheet(BuildContext context, WidgetRef ref, {String group = kLocalGroup}) {
   return nkSheet(context, scroll: true, builder: (sheetCtx) {
+    Widget shortcut(IconData icon, String title, Future<void> Function() action) => Expanded(
+          child: NkGlass(
+            onTap: () async {
+              Navigator.pop(sheetCtx);
+              await action();
+            },
+            padding: const EdgeInsets.symmetric(vertical: NkSpace.md, horizontal: NkSpace.xs),
+            child: Column(children: [
+              Icon(icon, color: NkColors.accent, size: 22),
+              const SizedBox(height: 6),
+              Text(title, style: NkText.caption.copyWith(color: NkColors.text), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+        );
+    const gap = SizedBox(width: NkSpace.sm);
+    const all = ProtocolInfo.all;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(NkSpace.lg, 0, NkSpace.lg, NkSpace.lg),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(NkSpace.xs, 0, 0, NkSpace.md),
-            child: Text('Protokol seç', style: NkText.title),
-          ),
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: NkSpace.sm,
-            crossAxisSpacing: NkSpace.sm,
-            childAspectRatio: 2.15,
-            children: [
-              for (final p in ProtocolInfo.all)
-                _ProtocolCard(
-                  info: p,
-                  onTap: p.ready
-                      ? () {
-                          Navigator.pop(sheetCtx);
-                          context.push('/profile/new?protocol=${p.id}');
-                        }
-                      : null,
-                ),
-            ],
-          ),
+          Row(children: [
+            Expanded(child: Text('Profil ekle', style: NkText.title)),
+            Text('${all.where((p) => p.ready).length} protokol', style: NkText.caption),
+          ]),
           const SizedBox(height: NkSpace.md),
-          Text(
-            'Psiphon, Psiphon Inc. tarafından verilen ağ izni; OpenVPN ise ayrı bir C çekirdeği gerektirir. '
-            'Bu ikisi dışındaki tüm protokoller bağlanabilir.',
-            style: NkText.caption.copyWith(color: NkColors.text3),
-          ),
+          Row(children: [
+            shortcut(Icons.qr_code_scanner_rounded, 'QR tara', () async {
+              final v = await context.push<String>('/scan');
+              if (v != null && context.mounted) await importFromText(context, ref, v, group: group);
+            }),
+            gap,
+            shortcut(Icons.content_paste_rounded, 'Panodan', () async {
+              final data = await Clipboard.getData(Clipboard.kTextPlain);
+              if (context.mounted) await importFromText(context, ref, data?.text, group: group);
+            }),
+            gap,
+            shortcut(Icons.file_open_outlined, 'Dosyadan', () async {
+              final text = await Backup.pickText();
+              if (text != null && context.mounted) await importFromText(context, ref, text, group: group);
+            }),
+            gap,
+            shortcut(Icons.rss_feed_rounded, 'Abonelik', () => addSubscriptionFlow(context, ref)),
+          ]),
+          const SizedBox(height: NkSpace.lg),
+          Text('ELLE YAPILANDIR', style: NkText.overline),
+          const SizedBox(height: NkSpace.sm),
+          for (var i = 0; i < all.length; i += 2)
+            Padding(
+              padding: const EdgeInsets.only(bottom: NkSpace.sm),
+              child: Row(children: [
+                for (final p in all.skip(i).take(2)) ...[
+                  if (p != all[i]) gap,
+                  Expanded(
+                    child: _ProtocolCard(
+                      info: p,
+                      onTap: p.ready
+                          ? () {
+                              Navigator.pop(sheetCtx);
+                              context.push(Uri(
+                                path: '/profile/new',
+                                queryParameters: {'protocol': p.id, 'group': group},
+                              ).toString());
+                            }
+                          : null,
+                    ),
+                  ),
+                ],
+                if (i + 1 == all.length) ...[gap, const Spacer()],
+              ]),
+            ),
         ]),
       ),
     );
@@ -197,34 +222,28 @@ class _ProtocolCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Opacity(
       opacity: info.ready ? 1 : .5,
-      child: Material(
-        color: NkColors.surface2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(NkRadius.md),
-          side: const BorderSide(color: NkColors.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(NkRadius.md),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: NkSpace.md, vertical: NkSpace.sm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Row(children: [
-                  NkBadge(info.short, color: info.color),
-                  const Spacer(),
-                  if (!info.ready) const NkBadge('YAKINDA', color: NkColors.text3),
-                ]),
-                const SizedBox(height: 6),
-                Text(info.label, style: NkText.bodyStrong.copyWith(fontSize: 14)),
-                Text(info.description,
-                    style: NkText.caption.copyWith(fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
-              ],
-            ),
+      child: NkGlass(
+        onTap: onTap,
+        padding: const EdgeInsets.all(NkSpace.sm + 2),
+        child: Row(children: [
+          Container(
+            width: 36,
+            height: 36,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: NkColors.surface3, borderRadius: BorderRadius.circular(NkRadius.sm)),
+            child: Text(info.code,
+                style: NkText.caption.copyWith(color: NkColors.accent, fontWeight: FontWeight.w800)),
           ),
-        ),
+          const SizedBox(width: NkSpace.sm + 2),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(info.label,
+                  style: NkText.bodyStrong.copyWith(fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+              Text(info.ready ? info.engineLabel : 'Yakında',
+                  style: NkText.caption.copyWith(fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ]),
+          ),
+        ]),
       ),
     );
   }
@@ -235,7 +254,8 @@ class _ProtocolCard extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 Future<void> showShareSheet(BuildContext context, VpnConfig c) {
-  final link = LockedProfiles.isLocked(c) ? null : ShareLink.toLink(c);
+  final locked = LockedProfiles.isLocked(c);
+  final link = locked ? null : ShareLink.toLink(c);
   return nkSheet(context, scroll: true, builder: (_) {
     return SafeArea(
       child: SingleChildScrollView(
@@ -243,11 +263,16 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
         child: Column(children: [
           Text(c.name, style: NkText.title, textAlign: TextAlign.center),
           const SizedBox(height: NkSpace.xs),
-          Text('${c.info.label} · ${c.host}:${c.port}', style: NkText.caption),
+          Text(
+            locked ? '${c.info.label} · Kilitli profil' : [c.info.label, c.address].where((x) => x.isNotEmpty).join(' · '),
+            style: NkText.caption,
+          ),
           const SizedBox(height: NkSpace.xl),
           if (link == null)
-            const NkEmptyState(
-                icon: Icons.link_off_rounded, title: 'Bu protokol için paylaşım bağlantısı yok')
+            NkEmptyState(
+              icon: locked ? Icons.lock_rounded : Icons.link_off_rounded,
+              title: locked ? 'Kilitli profiller paylaşılamaz' : 'Bu protokol için paylaşım bağlantısı yok',
+            )
           else ...[
             Container(
               padding: const EdgeInsets.all(NkSpace.md),
@@ -287,6 +312,8 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
               ),
             ]),
             const SizedBox(height: NkSpace.md),
+          ],
+          if (!LockedProfiles.isLocked(c)) ...[
             NkPillButton(
               label: 'JSON DOSYASI OLARAK PAYLAŞ',
               icon: Icons.data_object_rounded,
@@ -294,6 +321,16 @@ Future<void> showShareSheet(BuildContext context, VpnConfig c) {
               height: 48,
               onPressed: () => shareProfileFile([c]),
             ),
+            if (DarkTunnel.encodeConfig(c) != null) ...[
+              const SizedBox(height: NkSpace.sm),
+              NkPillButton(
+                label: 'DARKTUNNEL (.DARK) PAYLAŞ',
+                icon: Icons.file_upload_outlined,
+                style: NkPillStyle.neutral,
+                height: 48,
+                onPressed: () => shareDarkTunnelFile([c]),
+              ),
+            ],
           ],
         ]),
       ),
@@ -316,6 +353,23 @@ Future<void> shareProfileFile(List<VpnConfig> configs) async {
   final f = File('${dir.path}/${base.isEmpty ? 'profil' : base}.json');
   await f.writeAsString(ConfigFormats.encodeProfiles(usable));
   await Share.shareXFiles([XFile(f.path, mimeType: 'application/json')], subject: 'NikoRay profil');
+}
+
+/// Shares unlocked compatible [configs] as `.dark` (single) or `.dark.backup` (multi-line).
+Future<void> shareDarkTunnelFile(List<VpnConfig> configs) async {
+  final usable = configs.where((c) => !LockedProfiles.isLocked(c)).toList();
+  final text = usable.length == 1
+      ? (DarkTunnel.encodeConfig(usable.first) ?? '')
+      : DarkTunnel.encodeBackup(usable);
+  if (text.isEmpty) return;
+  final dir = await getTemporaryDirectory();
+  final ext = usable.length == 1 ? 'dark' : 'dark.backup';
+  final base = usable.length == 1
+      ? usable.first.name.replaceAll(RegExp(r'[^\w\-]+'), '_')
+      : 'nikoray-${usable.length}-profil';
+  final f = File('${dir.path}/${base.isEmpty ? 'profil' : base}.$ext');
+  await f.writeAsString(text);
+  await Share.shareXFiles([XFile(f.path, mimeType: 'text/plain')], subject: 'DarkTunnel profil');
 }
 
 /// Creates a locked .nkr file from [configs] (expiry, device binding, note) and shares it.

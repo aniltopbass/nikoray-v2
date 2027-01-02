@@ -14,6 +14,10 @@ concurrency:
 
 env:
   SING_BOX_VERSION: 1.14.8
+  # Pinned: Xray removes config options in ordinary releases (see XrayCompat.kt).
+  XRAY_LITE_VERSION: v26.12.22
+  MIHOMO_VERSION: v1.19.36
+  NAIVE_VERSION: v154.0.8037.49-5
 
 jobs:
   analyze:
@@ -108,7 +112,8 @@ jobs:
         run: |
           mkdir -p android/app/libs
           curl -fsSL -o android/app/libs/libv2ray.aar \
-            https://github.com/2dust/AndroidLibXrayLite/releases/latest/download/libv2ray.aar
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/${XRAY_LITE_VERSION}/libv2ray.aar"
+          echo "6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0  android/app/libs/libv2ray.aar" | sha256sum -c
       - name: nikotunnel (Go) → jniLibs
         working-directory: native/nikotunnel
         run: |
@@ -137,9 +142,33 @@ jobs:
           fetch armeabi-v7a armv7
           fetch x86_64 amd64
           ls -la android/app/src/main/jniLibs/*/
+      - name: mihomo, naiveproxy → jniLibs
+        run: |
+          jni=android/app/src/main/jniLibs
+          mihomo() {
+            curl -fsSL -o "mihomo-$1.gz" "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-android-$2-${MIHOMO_VERSION}.gz"
+            echo "$3  mihomo-$1.gz" | sha256sum -c
+            gunzip -c "mihomo-$1.gz" > "$jni/$1/libmihomo.so"
+          }
+          # The plugin APK is the only official Android build; it holds lib/<abi>/libnaive.so.
+          naive() {
+            curl -fsSL -o "naive-$1.apk" "https://github.com/klzgrad/naiveproxy/releases/download/${NAIVE_VERSION}/naiveproxy-plugin-${NAIVE_VERSION}-$1.apk"
+            echo "$2  naive-$1.apk" | sha256sum -c
+            unzip -p "naive-$1.apk" "lib/$1/libnaive.so" > "$jni/$1/libnaive.so"
+          }
+          mihomo arm64-v8a arm64-v8 940699606b2e00110db6190615cac44201b7bc58ad3dac9bf5e0466a112782e2
+          mihomo armeabi-v7a armv7 ed1c3b6199142379de0826dd1b9e2c275662fe5b0769a261370bcd24ffa335a3
+          mihomo x86_64 amd64 1a3e608c47c40f4051d5b614c4f678ff12b4b79a00c80c2269eefcb3e75bcf10
+          naive arm64-v8a 3a532e6894d87c1fca5c527d3598892627829c76cb5b75ed831555f384841bd0
+          naive armeabi-v7a 9acbf08afea2d35aad492d5312444b6aecd5fafa41f29d794d4821549f330da5
+          naive x86_64 af3e8070e882f0008b6511394ae4d3737ece508e9b34abee94cb2f59ddb5e940
+          ls -la $jni/*/
       - run: flutter pub get
       - name: build apk (per ABI)
         run: flutter build apk --release --split-per-abi
+      - name: Kotlin unit tests (engine configs)
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest
       - name: publish pre-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
