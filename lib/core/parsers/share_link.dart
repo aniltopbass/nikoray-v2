@@ -41,8 +41,7 @@ abstract final class ShareLink {
     var body = text.trim();
     final structured = ConfigFormats.tryParse(body, group: group);
     if (structured != null) return ParseResult(structured, 0);
-    final lines = body.split(RegExp(r'[\r\n]+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
-    if (lines.isNotEmpty && lines.every((l) => l.toLowerCase().startsWith(DarkTunnel.prefix))) {
+    if (DarkTunnel.isOnlyDarkTunnel(body)) {
       final dt = DarkTunnel.parseMany(body, group: group);
       return ParseResult(dt.configs, dt.skipped + dt.lockedCount + dt.unsupportedCount);
     }

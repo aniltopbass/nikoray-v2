@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/demo.dart';
 import '../../core/models/subscription.dart';
 import '../../core/models/vpn_config.dart';
+import '../../core/parsers/darktunnel.dart';
 import '../../core/providers/config_list_provider.dart';
 import '../../core/providers/connection_provider.dart';
 import '../../core/providers/group_provider.dart';
@@ -256,6 +257,13 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> with TickerProv
         if (links.isNotEmpty) await Share.share(links);
       case 'json':
         await shareProfileFile(checked);
+      case 'dark':
+        final exportable = checked.where((c) => !LockedProfiles.isLocked(c) && DarkTunnel.encodeConfig(c) != null).toList();
+        if (exportable.isEmpty) {
+          nkToast(context, 'DarkTunnel biçiminde paylaşılabilir profil yok', error: true);
+          return;
+        }
+        await shareDarkTunnelFile(exportable);
       case 'lock':
         await exportLockedFlow(context, checked);
     }
@@ -484,6 +492,7 @@ class _ProfilesScreenState extends ConsumerState<ProfilesScreen> with TickerProv
             _item('dup', Icons.copy_all_rounded, 'Çoğalt'),
             _item('share', Icons.ios_share_rounded, 'Bağlantıları paylaş'),
             _item('json', Icons.data_object_rounded, 'JSON dosyası olarak paylaş'),
+            _item('dark', Icons.file_upload_outlined, 'DarkTunnel (.dark) olarak paylaş'),
             _item('lock', Icons.lock_outline_rounded, 'Kilitli dosya oluştur'),
           ],
         ),

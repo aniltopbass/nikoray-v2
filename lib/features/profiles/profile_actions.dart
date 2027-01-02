@@ -53,8 +53,7 @@ Future<void> importFromText(BuildContext context, WidgetRef ref, String? text, {
     if (ok && context.mounted) await addSubscriptionFlow(context, ref, url: t);
     return;
   }
-  final dtLines = t.split(RegExp(r'[\r\n]+')).map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
-  if (dtLines.isNotEmpty && dtLines.every((l) => l.toLowerCase().startsWith(DarkTunnel.prefix))) {
+  if (DarkTunnel.isOnlyDarkTunnel(t)) {
     final dt = DarkTunnel.parseMany(t, group: group);
     if (dt.configs.isEmpty) {
       if (dt.lockedCount > 0) {

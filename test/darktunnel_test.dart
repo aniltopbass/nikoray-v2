@@ -228,4 +228,24 @@ void main() {
     expect(cfg.protocol, 'vmess');
     expect(cfg.settings['tls'], 'none');
   });
+
+  test('handles mixed link lists alongside darktunnel:// cleanly', () {
+    final dt = DarkTunnel.encodeRaw({
+      'type': 'VLESS',
+      'name': 'DT VLESS',
+      'vlessTunnelConfig': {
+        'v2rayConfig': {'host': '198.51.100.10', 'port': 443, 'uuid': 'u1'},
+      },
+    });
+    const vless = 'vless://11111111-2222-3333-4444-555555555555@203.0.113.5:443?security=tls#Normal';
+
+    expect(DarkTunnel.isOnlyDarkTunnel('   \n  '), isFalse);
+    expect(DarkTunnel.isOnlyDarkTunnel(dt), isTrue);
+    expect(DarkTunnel.isOnlyDarkTunnel('$dt\n$vless'), isFalse);
+    expect(DarkTunnel.isDarkTunnel('$dt\n$vless'), isTrue);
+
+    final mixed = ShareLink.parseMany('$dt\n$vless');
+    expect(mixed.configs.length, 2);
+    expect(mixed.skipped, 0);
+  });
 }

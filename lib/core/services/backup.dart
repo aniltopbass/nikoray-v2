@@ -96,7 +96,7 @@ abstract final class Backup {
     return (configs.length, subs.length);
   }
 
-  /// Reads profile links from a text file (.txt / .conf / exported list).
+  /// Reads profile links from a text file (.txt / .conf / .dark / .dark.backup / exported list).
   static Future<String?> pickText() async {
     final res = await FilePicker.platform.pickFiles(type: FileType.any, withData: true);
     final bytes = res?.files.single.bytes;

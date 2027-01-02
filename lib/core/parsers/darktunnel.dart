@@ -98,6 +98,18 @@ abstract final class DarkTunnel {
     return false;
   }
 
+  /// True when [text] has at least one non-empty line and every line starts with `darktunnel://`.
+  static bool isOnlyDarkTunnel(String text) {
+    var sawLine = false;
+    for (final raw in text.split(RegExp(r'[\r\n]+'))) {
+      final line = raw.trim();
+      if (line.isEmpty) continue;
+      if (!line.toLowerCase().startsWith(prefix)) return false;
+      sawLine = true;
+    }
+    return sawLine;
+  }
+
   static bool isLockedMap(Map<String, dynamic> raw) {
     final blob = raw['encryptedLockedConfig'];
     return blob is String && blob.isNotEmpty;

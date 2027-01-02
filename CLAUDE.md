@@ -90,7 +90,8 @@ lib/
                             (protocols.dart: label, code, engine of every protocol)
     parsers/                share_link.dart (vmess/vless/trojan/ss/socks/wg/ssh/... links),
                             config_formats.dart (Clash YAML, sing-box JSON, seller lines),
-                            custom_json.dart ("Özel JSON" profiles)
+                            custom_json.dart ("Özel JSON" profiles),
+                            darktunnel.dart (.dark / .dark.backup unlocked codec)
     providers/              Riverpod StateNotifierProviders (configs, groups, connection,
                             settings, subscriptions, latency, sni) + prefs.dart
     router/app_router.dart  go_router: / is the profile list, everything else is
@@ -120,7 +121,7 @@ native/nikotunnel/          Go engine: SSH (direct, payload, SSL/SNI, WebSocket)
                             (vendored dnstt in internal/), SOCKS5 + badvpn-udpgw
 tool/                       shots.py, shots_routes.txt, singbox-fixtures/*.json
 test/                       share_link_test, formats_test, protocols_test, groups_test,
-                            widget_test (smoke, opens the editor of every protocol)
+                            darktunnel_test, widget_test (smoke, opens the editor of every protocol)
 ```
 
 ### Data path
